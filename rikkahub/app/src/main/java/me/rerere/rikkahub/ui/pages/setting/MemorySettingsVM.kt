@@ -15,10 +15,12 @@ import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.ai.RpMemoryManager
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.RpMemoryBackfillProgress
 import me.rerere.rikkahub.data.model.RpMemoryEntry
 import me.rerere.rikkahub.data.model.RpMemorySettings
+import me.rerere.rikkahub.data.model.rpMemoryTurns
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import kotlin.uuid.Uuid
 
@@ -28,6 +30,7 @@ data class MemoryConversationOption(
     val assistantName: String,
     val updateAt: Long,
     val memoryCount: Int,
+    val pendingTurns: Int = 0,
 )
 
 class MemorySettingsVM(
@@ -79,29 +82,48 @@ class MemorySettingsVM(
     fun refreshConversations() {
         viewModelScope.launch {
             val counts = memories.value.groupingBy { it.conversationId }.eachCount()
-            val ids = counts.keys + listOfNotNull(selectedConversationId.value)
-            val loaded = ids.mapNotNull { id ->
+            val knownIds = counts.keys + listOfNotNull(selectedConversationId.value)
+            val loaded = knownIds.mapNotNull { id ->
                 runCatching { Uuid.parse(id) }.getOrNull()?.let { conversationRepository.getConversationById(it) }
             }.associateBy { it.id.toString() }
-            conversationsById.value = loaded
-            val options = loaded.values.map { conversation ->
+            // 当前角色的会话即使还没有记忆也要能选中，否则新会话永远显示成 0 条
+            val recent = runCatching {
+                conversationRepository.getRecentConversations(
+                    assistantId = settings.value.getCurrentAssistant().id,
+                    limit = RECENT_CONVERSATION_LIMIT,
+                )
+            }.getOrDefault(emptyList())
+            val all = loaded + recent.associateBy { it.id.toString() }
+            conversationsById.value = all
+            val baseCounts = memories.value.filter { !it.secondaryCompressed }
+                .groupingBy { it.conversationId }
+                .eachCount()
+            val options = all.values.map { conversation ->
                 val assistantName = settings.value.assistants
                     .firstOrNull { it.id == conversation.assistantId }
                     ?.name
                     .orEmpty()
+                val id = conversation.id.toString()
+                val memoryCount = counts[id] ?: 0
+                val finishedTurns = conversation.currentMessages.rpMemoryTurns().count { it.isFinished }
                 MemoryConversationOption(
-                    id = conversation.id.toString(),
+                    id = id,
                     title = conversation.title.ifBlank { assistantName.ifBlank { "新聊天" } },
                     assistantName = assistantName,
                     updateAt = conversation.updateAt.toEpochMilli(),
-                    memoryCount = counts[conversation.id.toString()] ?: 0,
+                    memoryCount = memoryCount,
+                    pendingTurns = (finishedTurns - (baseCounts[id] ?: 0)).coerceAtLeast(0),
                 )
             }.sortedByDescending { it.updateAt }
             _conversationOptions.value = options
-            if (selectedConversationId.value !in loaded) {
+            if (selectedConversationId.value !in all) {
                 selectedConversationId.value = options.firstOrNull()?.id
             }
         }
+    }
+
+    private companion object {
+        const val RECENT_CONVERSATION_LIMIT = 20
     }
 
     fun updateMemorySettings(transform: (RpMemorySettings) -> RpMemorySettings) {

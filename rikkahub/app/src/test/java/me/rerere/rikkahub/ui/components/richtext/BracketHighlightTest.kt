@@ -30,10 +30,8 @@ class BracketHighlightTest {
     }
 
     @Test
-    fun switchesToPurpleWhenOrangeBlendsIntoBackground() {
-        assertEquals(
-            Color(0xFFC084FC),
-            pickBracketHighlightColor(Color(0xFFF59E0B)),
-        )
+    fun keepsTheColorTheUserPicked() {
+        assertEquals(Color(0xFF3B82F6), resolveBracketHighlightColor(Color(0xFF3B82F6)))
+        assertEquals(BRACKET_ORANGE, resolveBracketHighlightColor(null))
     }
 }

@@ -127,6 +127,8 @@
   <string name="luzzy_memory_prediction_desc">Predicts context usage from the selected chat, kept floors and existing memories.</string>
   <string name="luzzy_memory_conversation">Chat</string>
   <string name="luzzy_memory_no_conversation">No chats with memories yet</string>
+  <string name="luzzy_memory_pending_turns">%1$d turns pending</string>
+  <string name="luzzy_memory_pending_hint">These turns are summarized in the background after the chat goes idle, or right away when you leave the chat, switch apps, or tap Organize.</string>
   <string name="luzzy_memory_rate">Compression %1$d%%</string>
   <string name="luzzy_memory_rate_none">Below the kept floors; no compression yet</string>
   <string name="luzzy_memory_keep_note">Keeps the latest %1$d messages in full</string>
@@ -150,6 +152,11 @@
   <string name="luzzy_memory_citation_missing">This memory no longer exists. It may have been deleted, cleared or rebuilt.</string>
   <string name="luzzy_memory_source_unavailable">The original messages for this memory are no longer retained.</string>
   <string name="luzzy_memory_follow_chat_model">Follow the main chat model</string>
+  <string name="luzzy_bracket_highlight_title">Bracket highlighting</string>
+  <string name="luzzy_bracket_highlight_enable">Enable bracket highlighting</string>
+  <string name="luzzy_bracket_highlight_desc">Colors paired brackets in replies and translations, never in reasoning or your own messages. Covers “”「」『』【】（）[]《》&lt;&gt;.</string>
+  <string name="luzzy_bracket_highlight_color_title">Highlight color</string>
+  <string name="luzzy_bracket_highlight_color_desc">Choose the color used for paired symbols.</string>
   <string name="luzzy_quickstart_import_title">Import from an existing app</string>
   <string name="luzzy_quickstart_luzzyrp_title">Import from LuzzyRP</string>
   <string name="luzzy_quickstart_luzzyrp_desc">Reads LuzzyRP’s live handoff directly; if unavailable, scans readable on-device snapshots.</string>

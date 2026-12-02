@@ -71,21 +71,33 @@ class RpMemoryConsolidator(
         val pending = mutableListOf<Conversation>()
         for (conversation in conversations) {
             val turns = manager.pendingTurns(conversation.id, conversation.currentMessages)
-            if (turns.isNotEmpty()) pending += conversation
+            // 总结齐全但缺向量的历史数据也算待整理，否则开启增强模式后旧记忆永远不会补坐标
+            if (turns.isNotEmpty() || manager.missingEmbeddings(conversation.id) > 0) {
+                pending += conversation
+            }
         }
         if (pending.isEmpty()) return@withContext null
 
         val changed = mutableSetOf<String>()
         val advanced = mutableSetOf<Uuid>()
+        val failures = mutableListOf<String>()
         pending.forEach { conversation ->
             val watermark = consolidationDao.getConsolidatedAt(conversation.id.toString())
-            val created = manager.summarizeConversation(
+            val result = manager.summarizeConversation(
                 conversation = conversation,
                 minUserEpochMillis = watermark?.takeUnless { fullReview },
             )
-            created.forEach { changed += it.id }
-            advanced += conversation.id
-            advance(conversation)
+            result.entries.forEach { changed += it.id }
+            // 有轮次没总结成功时不推进水位，下一轮会把它们连同新轮次一起重试
+            if (result.failedTurns.isEmpty() && result.embeddingError == null) {
+                advanced += conversation.id
+                advance(conversation)
+            } else {
+                if (result.failedTurns.isNotEmpty()) {
+                    failures += "第 ${result.failedTurns.sorted().joinToString("、")} 轮总结失败"
+                }
+                result.embeddingError?.let { failures += "向量生成失败：$it" }
+            }
         }
         MemoryConsolidationRun(
             memoryId = memoryId,
@@ -93,6 +105,8 @@ class RpMemoryConsolidator(
             fullReview = fullReview,
             changedPaths = changed.toList(),
             advancedConversations = advanced,
+            // 上报成失败，调度器就不会每隔两分钟重试一次；下一轮对话结束会重新尝试
+            error = failures.takeIf { it.isNotEmpty() }?.joinToString("；"),
         )
     }
 
@@ -122,7 +136,16 @@ class RpMemoryConsolidator(
             .filter {
                 it.user.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds() > watermark
             }
-        if (pending.isEmpty()) return@withContext null
+        if (pending.isEmpty()) {
+            // 没有新轮次但历史记忆缺向量时也要报出来，让整理流程顺手补上
+            if (manager.missingEmbeddings(conversation.id) == 0) return@withContext null
+            return@withContext PendingMemoryConversation(
+                conversationId = conversation.id,
+                memoryId = conversation.assistantId.toString(),
+                turns = 1,
+                automatic = true,
+            )
+        }
         PendingMemoryConversation(
             conversationId = conversation.id,
             memoryId = conversation.assistantId.toString(),
@@ -132,10 +155,17 @@ class RpMemoryConsolidator(
     }
 
     private suspend fun advance(conversation: Conversation) {
-        val timestamp = conversation.currentMessages.lastOrNull()?.createdAt
-            ?.toInstant(TimeZone.currentSystemDefault())
-            ?.toEpochMilliseconds()
+        // 只能用已完成轮次推进：整理要跑几十秒，期间用户可能刚发出下一条还没回复的消息，
+        // 用最后一条消息会把这一轮直接跳过，之后永远不再总结
+        val timestamp = conversation.currentMessages
+            .rpMemoryTurns()
+            .filter { it.isFinished }
+            .maxOfOrNull {
+                it.user.createdAt.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
+            }
             ?: conversation.updateAt.toEpochMilli()
+        val stored = consolidationDao.getConsolidatedAt(conversation.id.toString())
+        if (stored != null && stored > timestamp) return
         consolidationDao.upsert(MemoryConsolidationEntity(conversation.id.toString(), timestamp))
     }
 }

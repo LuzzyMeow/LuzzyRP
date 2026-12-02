@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.data.ai
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -45,6 +46,13 @@ import kotlin.uuid.Uuid
 private const val TAG = "RpMemoryManager"
 private const val EMBEDDING_BATCH_SIZE = 16
 
+data class RpMemorySummaryResult(
+    val entries: List<RpMemoryEntry>,
+    val failedTurns: List<Int> = emptyList(),
+    val embeddingError: String? = null,
+    val secondaryError: String? = null,
+)
+
 class RpMemoryManager(
     private val providerManager: ProviderManager,
     private val usageRecorder: UsageRecorder,
@@ -69,14 +77,30 @@ class RpMemoryManager(
         }
     }
 
+    /** 已有总结但缺坐标的逐轮记忆数量；增强模式下用来发现需要补向量的历史数据 */
+    suspend fun missingEmbeddings(conversationId: Uuid): Int {
+        val settings = settingsStore.awaitLoaded()
+        if (!settings.rpMemory.enabled || settings.rpMemory.mode != RpMemoryMode.ENHANCED) return 0
+        val model = settings.findModelById(settings.rpMemory.embeddingModelId)
+            ?.takeIf { it.type == ModelType.EMBEDDING } ?: return 0
+        return repository.getForConversation(conversationId.toString()).count {
+            it.enabled &&
+                !it.secondaryCompressed &&
+                it.sourceUserText.isNotBlank() &&
+                (it.embeddingModelId != model.id.toString() || dequantizeEmbedding(it).isEmpty())
+        }
+    }
+
     suspend fun summarizeConversation(
         conversation: me.rerere.rikkahub.data.model.Conversation,
         minUserEpochMillis: Long? = null,
         onProgress: ((RpMemoryBackfillProgress) -> Unit)? = null,
-    ): List<RpMemoryEntry> = withContext(Dispatchers.IO) {
+    ): RpMemorySummaryResult = withContext(Dispatchers.IO) {
         conversationLocks.getOrPut(conversation.id.toString()) { Mutex() }.withLock {
             val settings = settingsStore.awaitLoaded()
-            if (!settings.rpMemory.enabled) return@withLock emptyList()
+            if (!settings.rpMemory.enabled) {
+                return@withLock RpMemorySummaryResult(emptyList())
+            }
             val conversationId = conversation.id.toString()
             val turns = conversation.currentMessages.rpMemoryTurns().filter { it.isFinished }
             val existing = repository.getForConversation(conversationId)
@@ -93,25 +117,37 @@ class RpMemoryManager(
                     message = if (pending.isEmpty()) "记忆已是最新" else "正在生成逐轮总结",
                 )
             )
+            val failedTurns = mutableListOf<Int>()
             if (pending.isNotEmpty()) {
                 val semaphore = Semaphore(settings.rpMemory.classicConcurrency)
                 val nextMemoryNo = (existing.maxOfOrNull { it.memoryNo } ?: 0) + 1
-                coroutineScope {
+                val results = coroutineScope {
                     pending.sortedBy { it.number }.mapIndexed { index, turn ->
                         async {
                             semaphore.withPermit {
-                                summarizeTurn(
-                                    conversation = conversation,
-                                    allTurns = turns,
-                                    turn = turn,
-                                    settings = settings,
-                                    memoryNo = nextMemoryNo + index,
-                                )
+                                turn.number to runCatching {
+                                    summarizeTurn(
+                                        conversation = conversation,
+                                        allTurns = turns,
+                                        turn = turn,
+                                        settings = settings,
+                                        memoryNo = nextMemoryNo + index,
+                                    )
+                                }.exceptionOrNull()
                             }
                         }
-                    }.forEach { it.await() }
+                    }.map { it.await() }
+                }
+                results.forEach { (turn, error) ->
+                    if (error == null) return@forEach
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    failedTurns += turn
+                    Log.e(TAG, "summarize turn $turn failed", error)
+                    Logging.log(TAG, "summarize turn $turn failed: $error")
                 }
             }
+            var embeddingError: String? = null
+            var secondaryError: String? = null
             if (settings.rpMemory.mode == RpMemoryMode.ENHANCED) {
                 onProgress?.invoke(
                     RpMemoryBackfillProgress(
@@ -122,7 +158,11 @@ class RpMemoryManager(
                     )
                 )
                 runCatching { ensureEmbeddings(conversationId, settings) }
-                    .onFailure { Logging.log(TAG, "embedding index failed: $it") }
+                    .onFailure {
+                        embeddingError = it.message ?: it.javaClass.simpleName
+                        Log.e(TAG, "embedding index failed for $conversationId", it)
+                        Logging.log(TAG, "embedding index failed: $it")
+                    }
             }
             onProgress?.invoke(
                 RpMemoryBackfillProgress(
@@ -133,8 +173,17 @@ class RpMemoryManager(
                 )
             )
             runCatching { compressSecondary(conversation, turns, settings) }
-                .onFailure { Logging.log(TAG, "secondary compression failed: $it") }
-            repository.getForConversation(conversationId)
+                .onFailure {
+                    secondaryError = it.message ?: it.javaClass.simpleName
+                    Log.e(TAG, "secondary compression failed for $conversationId", it)
+                    Logging.log(TAG, "secondary compression failed: $it")
+                }
+            RpMemorySummaryResult(
+                entries = repository.getForConversation(conversationId),
+                failedTurns = failedTurns,
+                embeddingError = embeddingError,
+                secondaryError = secondaryError,
+            )
         }
     }
 
@@ -156,7 +205,10 @@ class RpMemoryManager(
         val pendingByConversation = mutableListOf<Pair<me.rerere.rikkahub.data.model.Conversation, Int>>()
         for (conversation in conversations) {
             val pending = pendingTurns(conversation.id, conversation.currentMessages)
-            if (pending.isNotEmpty()) pendingByConversation += conversation to pending.size
+            // 总结齐全但缺向量的会话也要补，否则历史数据里的空洞永远修不掉
+            val missingEmbeddings = missingEmbeddings(conversation.id)
+            val work = pending.size + missingEmbeddings
+            if (work > 0) pendingByConversation += conversation to work
         }
         totalPending = pendingByConversation.sumOf { it.second }
         onProgress(
@@ -167,7 +219,9 @@ class RpMemoryManager(
             )
         )
         pendingByConversation.forEach { (conversation, count) ->
-            summarizeConversation(conversation)
+            // 已经有逐轮总结的会话也要跑一遍，否则历史数据里缺失的向量永远补不上
+            val result = summarizeConversation(conversation)
+            result.failedTurns.forEach { Log.e(TAG, "backfill turn $it failed in ${conversation.id}") }
             completed += count
             onProgress(
                 RpMemoryBackfillProgress(
@@ -487,7 +541,9 @@ class RpMemoryManager(
                 it.enabled &&
                     !it.secondaryCompressed &&
                     it.sourceUserText.isNotBlank() &&
-                    (it.embeddingModelId != model.id.toString() || it.embeddingQ == null)
+                    (it.embeddingModelId != model.id.toString() ||
+                        it.embeddingQ == null ||
+                        dequantizeEmbedding(it).isEmpty())
             }
         sources.chunked(EMBEDDING_BATCH_SIZE).forEach { batch ->
             val vectors = requestEmbeddings(

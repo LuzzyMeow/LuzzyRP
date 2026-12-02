@@ -193,6 +193,28 @@ class MemoryConsolidationSchedulerTest {
     }
 
     @Test
+    fun `opening a conversation consolidates pending turns without waiting`() = runTest {
+        val scheduler = scheduler()
+        worker.pending[chat.id] = 1
+
+        scheduler.onConversationOpened(chat)
+        runCurrent()
+
+        assertEquals(listOf(setOf(chat.id)), worker.calls.map { it.conversationIds })
+        assertEquals(0, scheduler.statusOf(memoryId).first().pendingTurns)
+    }
+
+    @Test
+    fun `opening a conversation with nothing pending does not call the model`() = runTest {
+        val scheduler = scheduler()
+
+        scheduler.onConversationOpened(chat)
+        runCurrent()
+
+        assertTrue(worker.calls.isEmpty())
+    }
+
+    @Test
     fun `a turn that finishes while the app is hidden keeps the process alive until it is consolidated`() = runTest {
         val scheduler = scheduler()
         appVisible = false
@@ -507,5 +529,37 @@ class MemoryConsolidationSchedulerTest {
 
         assertEquals(1, worker.calls.size)
         assertEquals("model unavailable", scheduler.statusOf(memoryId).first().lastRun?.error)
+    }
+
+    @Test
+    fun `one finished turn is consolidated without waiting for the idle delay`() = runTest {
+        val scheduler = scheduler()
+
+        // 默认配置下每轮结束就整理，聊天过程中才能立刻看到记忆
+        val immediate = MemoryConsolidationScheduler(
+            scope = backgroundScope,
+            worker = worker,
+            isAppVisible = { true },
+        )
+        worker.pending[chat.id] = 1
+        immediate.onTurnFinished(chat)
+        runCurrent()
+
+        assertEquals(1, worker.calls.size)
+        assertEquals(setOf(chat.id), worker.calls.single().conversationIds)
+    }
+
+    @Test
+    fun `a run that reports an error keeps the turns pending`() = runTest {
+        val scheduler = scheduler()
+        worker.pending[chat.id] = 3
+        worker.failure = IllegalStateException("第 2 轮总结失败")
+
+        scheduler.organize(memoryId)
+        runCurrent()
+
+        // 没推进水位，轮次还在待整理列表里，下一轮对话结束会连同新内容一起重试
+        assertEquals(3, scheduler.statusOf(memoryId).first().pendingTurns)
+        assertEquals("第 2 轮总结失败", scheduler.statusOf(memoryId).first().lastRun?.error)
     }
 }

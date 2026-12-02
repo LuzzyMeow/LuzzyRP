@@ -6,12 +6,12 @@
 
 | 目录 | 项目形态 | 应用名 | applicationId | versionName / versionCode |
 | --- | --- | --- | --- | --- |
-| `/` | RP-Hub WebView 壳 | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.6.7` / `30`（已装机） |
-| `/rikkahub/` | 基于 RikkaHub `c08d720` 的 LuzzyRi 二创版 | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.0.38` / `39` |
+| `/` | RP-Hub WebView 壳 | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.6.8` / `31`（已装机） |
+| `/rikkahub/` | 基于 RikkaHub `c08d720` 的 LuzzyRi 二创版 | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.0.47` / `48`（已装机） |
 
-当前 LuzzyRi 以 `1.0.38 / 39` 为构建目标；上一版基线为 `1.0.37 / 38`。`1.0.38` 把“使用角色头像”改为新建与导入角色的默认值，并保留已有角色已保存的开关值。
+当前 LuzzyRi 以 `1.0.47 / 48` 为构建目标；上一版基线为 `1.0.46 / 47`。`1.0.41` 把记忆整理改为每轮结束立即触发，并修复单轮总结失败中断整批、水位回退，以及新会话在记忆页永远显示 0 条的问题；`1.0.42` 让增强模式自动整理顺带补齐“总结齐全但缺向量”的历史记忆；`1.0.43` 让这类历史会话即使没有新轮次也能被自动发现；`1.0.44` 增加打开会话即补整理与发送后跟随到底部；`1.0.45`–`1.0.47` 完成正则高亮：合并进现有界面偏好页、改为预置色板、去掉自动换色，默认橙色。
 
-版本线规则：LuzzyRi 从 `1.0.0` 开始独立递增，不跟随 RikkaHub 上游版本。LuzzyRP 的 versionName 前三位跟随 RP-Hub 上游 `2.0.6`，只有第四位是自有发布序号（最近内部构建 `2.0.6.6`，当前发布 `2.0.6.7`）。
+版本线规则：LuzzyRi 从 `1.0.0` 开始独立递增，不跟随 RikkaHub 上游版本。LuzzyRP 的 versionName 前三位跟随 RP-Hub 上游 `2.0.6`，只有第四位是自有发布序号（最近内部构建 `2.0.6.7`，当前发布 `2.0.6.8`）。
 
 ## documents 索引
 
@@ -28,7 +28,7 @@
 `rikkahub/` 是 LuzzyRi 子工程，基于 RikkaHub `c08d720`（上游声明的 3.3.1 工程）构建。业务主体仍是原生 Android Jetpack Compose 应用，LuzzyRP 只做最小必要定制。
 
 - applicationId：`com.luzzymeow.luzzyrp.rikkahub`；debug 后缀为 `.debug`
-- versionCode / versionName：`39` / `1.0.38`
+- versionCode / versionName：`48` / `1.0.47`
 - compileSdk：37.2；minSdk：26；targetSdk：37
 - JDK 21，Gradle 9.6.0，AGP 9.4.0，Kotlin 2.4.21
 - 上游规范仍参考 `documents/rikkahub/AGENTS.md`；本文件只记录 LuzzyRP 的差异与构建要求
@@ -173,17 +173,25 @@ PNG 导入必须同时支持 `chara`（Base64 v2）与 `ccv3`（原始 v3 JSON�
 
 运行流程：
 
+- 与 RP-Hub 一致，每轮助手回复结束就立即整理：`MemoryConsolidationScheduler` 的 `maxPendingTurns` 默认 1，空闲计时只作为兜底。不要再改回“攒 6 轮 / 等 2 分钟”，否则聊天过程中一直看不到记忆和“记忆嵌入”卡片，重启后才突然补出来。
+- 单轮总结失败不能中断整批：`RpMemoryManager.summarizeConversation` 返回 `RpMemorySummaryResult`，逐轮 `runCatching` 收集 `failedTurns`，再继续生成向量和二次压缩。任何轮次失败或向量失败时，`RpMemoryConsolidator` 不推进水位并把错误写进 `MemoryConsolidationRun.error`，调度器据此停止自动重试，等下一轮对话结束再连同新内容重试。
+- 水位只能用“已完成轮次”的 user 时间推进（`rpMemoryTurns().filter { it.isFinished }` 的最大值）。整理要跑几十秒，期间用户可能已经发出下一条还没回复的消息；用 `currentMessages.lastOrNull()` 会把这一轮直接跳过，之后永远不再总结。水位也不允许回退。
+- `ensureEmbeddings` 需要补的条目判定要包含“`embeddingQ` 非空但 `dequantizeEmbedding` 解不出向量”的坏数据；补录扫描同样把“总结齐全但缺向量”的会话算进工作量，否则历史空洞永远修不掉。
 - 已完成轮次用总结模型生成第三人称记忆，目标轮带前 3 轮作为背景，只总结明确标记的目标轮。
 - 超过 `summaryKeepFloors` 的旧 assistant 回复替换为 `[M编号] + 总结`，聊天正文不改动。
 - 第 25 轮以前每 5 轮做一次二次压缩，二次总结仍保留源逐轮总结。
 - 增强模式用“用户原输入 + 本轮总结”生成 embedding，Int8 最大绝对值量化后以 Base64 存入 `rp_memory_entries`。
 - 最新用户输入作为查询，按余弦相似度过滤 0.48、最多召回 10 条，以 `<enhanced_memory_recall>` 附到最新用户消息。
 - 编辑、删除或重新生成某条消息时，`ChatService` 从该消息所在楼层起清理记忆，避免旧分支总结替换新回复；没有 source ID 的旧记忆才允许按楼层回退匹配。
+- `ChatService.initializeConversation` 在打开会话时调用 `MemoryConsolidationScheduler.onConversationOpened`：待整理轮次立即补做，不必等下一轮结束或重启应用。整理失败一次、进程被杀后“重启才出现记忆”的观感由此消除；仍失败的轮次会保留待整理状态，下次打开会话重试。
+- 新会话没有记忆时，`recallWithTrace` 因候选为空返回 null，因此不生成“记忆嵌入”卡片，这是正常行为；第一轮整理完成、写入向量后，下一轮开始才会出现召回节点。判断“记忆没生效”要看 `rp_memory_entries` 是否有记录、`memory_consolidation` 水位是否推进，而不是看首轮有没有嵌入卡片。
 - 发送给模型的历史正文会先去除正文引用标记 `[M#]`，再生成/附上 `[M编号]` 总结前缀；不要反过来先压缩再清理，否则模型会丢失总结编号。
 - 增强召回会生成仅供界面展示的 `rp_memory_embedding` 工具节点，标题固定“记忆嵌入”，不显示“使用工具”；点击后展示查询、向量模型、候选数、耗时、召回摘要、相似度和来源原句。该节点会持久化在助手消息里，但 `ChatRequestFactory` 请求前必须过滤掉，不能发给模型。
 - `[M12]` / `［M12］` 在 Markdown 和 HTML 面板中都被渲染为可点击角标；点击后按 `memoryNo` 从当前会话记忆库读取轮次、总结和来源。普通逐轮记忆优先使用保存的原文；二次压缩记忆会递归展开 `sourceMemoryIds`，按来源消息 ID 展示每一轮的原文。只有旧数据没有来源 ID 或消息已被裁剪时才回退到 `sourceUserText` / `sourceAssistantText`。这是纯渲染层升级，旧导入消息无需重新导入。找不到对应记忆时显示缺失说明。
 
 数据库版本为 35，新增 `rp_memory_entries`（外键关联会话、按 `conversation_id` / `assistant_id` 建索引），`AutoMigration(34, 35)` 已生成 schema。记忆设置页路由为 `Screen.MemorySettings`，可从设置页、侧边栏整理提示和角色详情进入；页面支持模式、总结模型、向量模型、保留楼层、并发、全量补录、停止、统计、时间线、单条重试/删除和清空。模式选择使用下拉框；总结模型未显式设置时显示并跟随 `chatModelId`，仍可手动更换。`ModelField` 不再显示清除叉号；选择自定义总结模型后，卡片下方提供“跟随主聊天模型”按钮用于恢复默认。统计区新增“记忆压缩”卡片：按逐轮 `sourceUserText + sourceAssistantText` 与 `sourceUserText + summary` 统计原始字数、压缩字数、约 token、压缩百分比与节省字数；时间线条目也显示单条压缩字数。该卡片只是统计展示，逐轮总结与二次压缩算法仍按 RP-Hub 原逻辑执行。
+
+会话下拉必须包含“当前角色最近 20 个会话”而不只是“已经有记忆的会话”，否则新建会话永远显示 0 条、也无法在记忆页选中它。选项后缀同时显示 `memoryCount` 和“N 轮待整理”（已完成轮次减去逐轮总结条数），用来解释“已经聊过但暂时还没有记忆”的中间状态。
 
 ### 7. 配置迁移与跨应用直读
 
@@ -253,6 +261,14 @@ LuzzyRP 侧设置 → 高级设置 → 备份与转移 → “从 LuzzyRi 直接
 
 修改默认字体时，三个字重文件与 `R.font.*` 引用要一起更新；只改 `Typography` 不会影响聊天正文，聊天正文走 `LocalChatFontFamily`。
 
+### 9.1 正则高亮与界面偏好页
+
+- `app/src/main/java/me/rerere/rikkahub/ui/components/richtext/BracketHighlight.kt`：成对符号高亮。默认覆盖 `"" “” 「」 『』 【】 （） [] <> 《》`；`resolveBracketHighlightColor` 只使用用户手选颜色，未设置时用默认橙 `#F59E0B`，不做任何自动换色或对比度调整。
+- `MarkdownBlock` 新增 `enableBracketHighlight` 参数，默认 `false`。只有助手正文（`ChatMessage.kt` 的两个 `RichTextContent` 调用）与译文（`ChatMessageTranslation.kt`）传 `true`；思考过程（`ChatMessageReasoning.kt`）、用户气泡、工具输出和 HTML 面板都不传，确保高亮不进入思考内容和用户发言。
+- 设置项位于 `DisplaySetting.enableBracketHighlight`（默认开）与 `DisplaySetting.bracketHighlightColor`（默认 `0xFFF59E0B`），随 `displaySetting` JSON 一起持久化。
+- 设置区块直接放在现有 `SettingPreferencesUIPage.kt` 的“界面偏好设置”页内，不要另开第二个界面偏好设置页或第二条入口。色板只有 5 个色相拉开的预置色，不提供 HSL 拖拽。文案在 `res/values/luzzyrp_strings.xml` 与 `values-zh/luzzyrp_strings.xml`。
+- 新增或调整高亮范围时，只改上述两个调用点；不要在 `MarkdownBlock` 里无条件开启，否则会污染思考过程与用户消息。
+
 ### 10. 角色头像背景与头像位置
 
 - `app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt`：`useAvatarAsBackground` 默认 `true`；未单独设置聊天背景时，用当前角色头像作为聊天背景。
@@ -283,6 +299,7 @@ LuzzyRP 侧设置 → 高级设置 → 备份与转移 → “从 LuzzyRi 直接
 - `ChatService.loadConversation` 对已有 `config` 的会话不再等待设置读盘，先返回数据库内容；设置加载完成后再在 `initializeConversation` 里补 `bindConfig`。`config == null` 的旧会话仍必须等真实设置，避免把占位配置写进会话。
 - `ChatPage.kt` 在首次进入会话且没有指定 `nodeId` 时，先定位末尾，再以 150ms / 350ms 间隔最多校正 10 次；只在自动滚动开启且 `isScrollInProgress == false` 时执行。长会话的 Markdown/HTML 高度晚于首帧测量，只滚一两次会停在用户消息处，让最后一条回复留在输入框下方。
 - `ChatList.kt` 监听最后节点 ID 变化，新回复到达后延迟 250ms / 900ms 两次校正到底部；首帧不要无条件滚底，否则会覆盖指定 `nodeId` 的跳转。
+- 发送消息后不再把用户消息置顶：`ChatPage.onSendClick` / `onLongSendClick` 调 `ChatScrollAnchorState.followLatest()` 清掉锚点，`ChatList` 的“新最后节点 → 滚到底”逻辑随即接管。`anchorTurnOf` 仍用于重新生成时定位到那一轮，不要一并删掉。
 - 打开会话后“只有头像/角色名、正文空白”不是数据丢失，而是首帧内容高度尚未测量完就停在末尾。修复必须保留上述延迟校正；不要再把 HTML 测量的物理像素直接当 dp。
 
 ### 13. 供应商双 APP 实时同步

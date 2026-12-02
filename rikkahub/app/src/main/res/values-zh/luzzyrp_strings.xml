@@ -127,6 +127,8 @@
   <string name="luzzy_memory_prediction_desc">按所选会话正文、保留楼层和已有总结预测上下文占用。</string>
   <string name="luzzy_memory_conversation">会话</string>
   <string name="luzzy_memory_no_conversation">还没有带记忆的会话</string>
+  <string name="luzzy_memory_pending_turns">%1$d 轮待整理</string>
+  <string name="luzzy_memory_pending_hint">这些轮次会在聊天空闲后自动整理；离开会话、切到后台或点“整理”会立即开始。</string>
   <string name="luzzy_memory_rate">压缩率 %1$d%%</string>
   <string name="luzzy_memory_rate_none">未超过保留楼层，暂不会压缩</string>
   <string name="luzzy_memory_keep_note">保留最近 %1$d 条消息原文</string>
@@ -150,6 +152,11 @@
   <string name="luzzy_memory_citation_missing">这条记忆已不存在，可能已被删除、清空或重新整理。</string>
   <string name="luzzy_memory_source_unavailable">这条记忆对应的原文已被裁剪或未保留。</string>
   <string name="luzzy_memory_follow_chat_model">跟随主聊天模型</string>
+  <string name="luzzy_bracket_highlight_title">正则高亮</string>
+  <string name="luzzy_bracket_highlight_enable">启用正则高亮</string>
+  <string name="luzzy_bracket_highlight_desc">为模型回复和译文中的成对符号着色，不作用于思考过程和你的发言。默认覆盖“”「」『』【】（）[]《》&lt;&gt;。</string>
+  <string name="luzzy_bracket_highlight_color_title">高亮颜色</string>
+  <string name="luzzy_bracket_highlight_color_desc">选择成对符号使用的颜色。</string>
   <string name="luzzy_quickstart_import_title">从现有应用导入</string>
   <string name="luzzy_quickstart_luzzyrp_title">从 LuzzyRP 导入</string>
   <string name="luzzy_quickstart_luzzyrp_desc">直接读取 LuzzyRP 的实时交接数据；不可用时自动扫描本机可读快照。</string>

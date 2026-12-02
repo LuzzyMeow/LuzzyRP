@@ -574,7 +574,7 @@ private fun ChatPageContent(
                                 messageId = inputState.editingMessage!!,
                             )
                         } else {
-                            chatScrollAnchor.anchorNextUserMessage(conversation.messageNodes)
+                            chatScrollAnchor.followLatest()
                             vm.handleMessageSend(inputState.getContents())
                         }
                         inputState.clearInput()
@@ -586,7 +586,7 @@ private fun ChatPageContent(
                                 messageId = inputState.editingMessage!!,
                             )
                         } else {
-                            chatScrollAnchor.anchorNextUserMessage(conversation.messageNodes)
+                            chatScrollAnchor.followLatest()
                             vm.handleMessageSend(content = inputState.getContents(), answer = false)
                         }
                         inputState.clearInput()

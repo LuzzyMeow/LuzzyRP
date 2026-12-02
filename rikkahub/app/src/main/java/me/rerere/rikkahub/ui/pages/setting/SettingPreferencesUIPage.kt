@@ -6,12 +6,19 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
@@ -32,6 +39,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -55,6 +65,7 @@ import me.rerere.rikkahub.data.datastore.DisplaySetting
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FileUtils
 import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.components.richtext.resolveBracketHighlightColor
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupValue
@@ -231,6 +242,44 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
             }
 
             item {
+                CardGroup(title = { Text(stringResource(R.string.luzzy_bracket_highlight_title)) }) {
+                    switchItem(
+                        checked = displaySetting.enableBracketHighlight,
+                        onCheckedChange = {
+                            updateDisplaySetting(displaySetting.copy(enableBracketHighlight = it))
+                        },
+                        supportingContent = {
+                            Text(stringResource(R.string.luzzy_bracket_highlight_desc))
+                        },
+                        headlineContent = {
+                            Text(stringResource(R.string.luzzy_bracket_highlight_enable))
+                        },
+                    )
+                    if (displaySetting.enableBracketHighlight) {
+                        formItem(
+                            headlineContent = {
+                                Text(stringResource(R.string.luzzy_bracket_highlight_color_title))
+                            },
+                            supportingContent = {
+                                Text(stringResource(R.string.luzzy_bracket_highlight_color_desc))
+                            },
+                        ) {
+                            BracketColorSwatches(
+                                selected = displaySetting.bracketHighlightColor?.let(::Color),
+                                onSelect = { color ->
+                                    updateDisplaySetting(
+                                        displaySetting.copy(
+                                            bracketHighlightColor = color.toArgb().toLong() and 0xFFFFFFFFL
+                                        )
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
                 CardGroup {
                     formItem(
                         headlineContent = { Text(stringResource(R.string.setting_display_page_chat_font_family_title)) },
@@ -371,6 +420,75 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                 }
             }
         }
+    }
+}
+
+/** 预设高亮色：色相彼此拉开，去掉同一色系里肉眼难分的重复项 */
+private val BracketPresetColors = listOf(
+    Color(0xFFF59E0B),
+    Color(0xFFEF4444),
+    Color(0xFFC084FC),
+    Color(0xFF3B82F6),
+    Color(0xFF34D399),
+)
+
+@Composable
+private fun BracketColorSwatches(
+    selected: Color?,
+    onSelect: (Color) -> Unit,
+) {
+    val selectedArgb = selected?.toArgb()
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BracketPresetColors.forEach { preset ->
+                SwatchButton(
+                    color = preset,
+                    selected = selectedArgb == preset.toArgb(),
+                    onClick = { onSelect(preset) },
+                )
+            }
+        }
+        Text(
+            text = "#%06X".format(resolveBracketHighlightColor(selected).toArgb() and 0xFFFFFF),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SwatchButton(
+    color: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(if (selected) 44.dp else 36.dp)
+                .clip(CircleShape)
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.outlineVariant,
+                    shape = CircleShape,
+                )
+                .padding(if (selected) 4.dp else 2.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
     }
 }
 

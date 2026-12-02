@@ -20,7 +20,7 @@
 | :-- | :-- | :-- |
 | 是什么 | [RP-Hub](https://github.com/STA1N156/RP-Hub) 网页前端的 Android 封装 | 在 [RikkaHub](https://github.com/rikkahub/rikkahub) 上改出来的原生应用 |
 | 界面 | RP-Hub 原样，WebView 渲染 | Jetpack Compose |
-| 当前版本 | `2.0.6.7` | `1.0.38` |
+| 当前版本 | `2.0.6.8` | `1.0.47` |
 | 包名 | `com.luzzymeow.luzzyrp` | `com.luzzymeow.luzzyrp.rikkahub` |
 | 源码 | 仓库根目录 | [`rikkahub/`](rikkahub) |
 
@@ -81,7 +81,7 @@ LuzzyRi 需要 `rikkahub/app/google-services.json` 才能构建。仓库不带�
 
 <br />
 
-- **LuzzyRP** 的前三位跟着 RP-Hub 走，第四位是这边自己的发布序号。`2.0.6.7` 就是基于 RP-Hub 2.0.6 的第 7 次发布。
+- **LuzzyRP** 的前三位跟着 RP-Hub 走，第四位是这边自己的发布序号。`2.0.6.8` 就是基于 RP-Hub 2.0.6 的第 8 次发布。
 - **LuzzyRi** 有自己的版本线，从 `1.0.0` 开始，和 RikkaHub 的版本号无关。
 - 两个应用在同一个 Release 里发布，tag 用 LuzzyRP 的版本号。
 

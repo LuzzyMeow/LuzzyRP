@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +68,7 @@ fun MemorySettingsPage(
     val selectedConversation by vm.selectedConversation.collectAsStateWithLifecycle()
     val selectedConversationId by vm.selectedConversationId.collectAsStateWithLifecycle()
     val currentConversationTitle = selectedConversation?.title?.takeIf { it.isNotBlank() }
+    val context = LocalContext.current
     val progress by vm.progress.collectAsStateWithLifecycle()
     LaunchedEffect(initialConversationId) {
         initialConversationId?.let(vm::selectConversation)
@@ -376,11 +378,36 @@ fun MemorySettingsPage(
                                                     }
                                                     append(it.title)
                                                     append(" (").append(it.memoryCount).append(")")
+                                                    if (it.pendingTurns > 0) {
+                                                        append(" · ")
+                                                        append(
+                                                            context.getString(
+                                                                R.string.luzzy_memory_pending_turns,
+                                                                it.pendingTurns,
+                                                            )
+                                                        )
+                                                    }
                                                 }
                                             }.orEmpty()
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
+                                }
+                                if ((conversationOptions.firstOrNull { it.id == selectedConversationId }?.pendingTurns ?: 0) > 0) {
+                                    formItem(
+                                        supportingContent = {
+                                            Text(stringResource(R.string.luzzy_memory_pending_hint))
+                                        },
+                                    ) {
+                                        Text(
+                                            stringResource(
+                                                R.string.luzzy_memory_pending_turns,
+                                                conversationOptions.firstOrNull {
+                                                    it.id == selectedConversationId
+                                                }?.pendingTurns ?: 0,
+                                            )
+                                        )
+                                    }
                                 }
                                 if (compression != null) {
                                     formItem(

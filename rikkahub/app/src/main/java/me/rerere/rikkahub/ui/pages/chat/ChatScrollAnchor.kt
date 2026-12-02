@@ -37,17 +37,14 @@ class ChatScrollAnchorState {
     internal var scrollRequest by mutableIntStateOf(0)
         private set
 
-    // 发送后用户消息要等服务写进会话才出现（生成中发送还要排队），先记下发送前最后一条用户消息
-    private var waitingForNewUserMessage = false
-    private var lastUserNodeIdBeforeSend: Uuid? = null
-
     // 置顶后一直把锚点按在顶部，直到用户自己滚动
     internal var pinned = false
     internal var selfScrolling = false
 
-    fun anchorNextUserMessage(nodes: List<MessageNode>) {
-        waitingForNewUserMessage = true
-        lastUserNodeIdBeforeSend = nodes.lastOrNull { it.isAnchorable() }?.id
+    /** 发送后跟随到底部：清掉置顶锚点，列表恢复成跟随最后一条消息 */
+    fun followLatest() {
+        nodeId = null
+        pinned = false
     }
 
     /** 重新生成时置顶这条消息所在那一轮的用户消息 */
@@ -56,15 +53,6 @@ class ChatScrollAnchorState {
         if (index == -1) return
         val userIndex = (index downTo 0).firstOrNull { nodes[it].isAnchorable() } ?: return
         anchorTo(nodes[userIndex].id)
-    }
-
-    internal fun onMessagesChanged(nodes: List<MessageNode>) {
-        if (!waitingForNewUserMessage) return
-        val lastUser = nodes.lastOrNull { it.isAnchorable() } ?: return
-        if (lastUser.id != lastUserNodeIdBeforeSend) {
-            waitingForNewUserMessage = false
-            anchorTo(lastUser.id)
-        }
     }
 
     private fun anchorTo(id: Uuid) {
@@ -100,8 +88,6 @@ internal fun ChatScrollAnchorState.rememberLastNodeMinHeight(
         derivedStateOf { nodeId?.let { id -> currentNodes.indexOfFirst { it.id == id } } ?: -1 }
     }
     val lastNodeIndex by remember { derivedStateOf { currentNodes.lastIndex } }
-
-    LaunchedEffect(nodes) { onMessagesChanged(nodes) }
 
     // 用户自己滚动（拖动、跳转按钮、音量键）后就不再把锚点按回顶部
     LaunchedEffect(listState) {

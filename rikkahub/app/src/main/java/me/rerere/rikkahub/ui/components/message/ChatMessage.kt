@@ -706,6 +706,7 @@ private fun MessagePartsBlock(
                                                         memoryLabels = memoryLabels,
                                                         memoryCitationsEnabled = memoryCitationsEnabled,
                                                         onClickMemory = onClickMemory,
+                                                        enableBracketHighlight = true,
                                                     )
                                                 }
                                             }
@@ -726,6 +727,7 @@ private fun MessagePartsBlock(
                                         memoryLabels = memoryLabels,
                                         memoryCitationsEnabled = memoryCitationsEnabled,
                                         onClickMemory = onClickMemory,
+                                        enableBracketHighlight = true,
                                         modifier = Modifier
                                             .animateContentSize()
                                     )

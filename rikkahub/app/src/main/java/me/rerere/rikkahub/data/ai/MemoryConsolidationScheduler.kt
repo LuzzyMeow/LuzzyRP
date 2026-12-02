@@ -117,7 +117,8 @@ class MemoryConsolidationScheduler(
     // 应用是否有界面在前台
     private val isAppVisible: () -> Boolean = { true },
     private val idleDelay: Duration = 2.minutes,
-    private val maxPendingTurns: Int = 6,
+    // 和 RP-Hub 一样每轮结束就整理：等攒够几轮再整理的话，聊天过程中一直看不到记忆
+    private val maxPendingTurns: Int = 1,
 ) {
     private val lock = Any()
 
@@ -173,6 +174,21 @@ class MemoryConsolidationScheduler(
             pending.entries.firstOrNull { it.value[conversationId]?.automatic == true }?.key
         } ?: return
         launchRun(memoryId)
+    }
+
+    /**
+     * 打开对话时把还没整理的轮次立刻补上。
+     *
+     * 只靠轮次结束触发的话，整理失败一次或进程中途被杀后，界面上会一直是 0 条记忆，
+     * 直到重启应用走 resumePending；这里让打开会话本身就能补。
+     */
+    fun onConversationOpened(conversation: Conversation) {
+        scope.launch {
+            val item = worker.pendingOf(conversation) ?: return@launch
+            if (!item.automatic) return@launch
+            markPending(item)
+            runAutomatically(item.memoryId)
+        }
     }
 
     /** 应用启动时补上进程被杀前没来得及整理的对话 */

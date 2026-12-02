@@ -31,8 +31,8 @@ android {
         minSdk = 26
         targetSdk = 37
         buildConfigField("String", "ASSET_SIGNATURE", "\"$assetSignature\"")
-        versionCode = 30
-        versionName = "2.0.6.7"
+        versionCode = 31
+        versionName = "2.0.6.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

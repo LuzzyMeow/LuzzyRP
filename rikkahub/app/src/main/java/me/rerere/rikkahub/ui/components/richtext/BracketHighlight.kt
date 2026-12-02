@@ -1,14 +1,9 @@
 package me.rerere.rikkahub.ui.components.richtext
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
-private val BRACKET_ORANGE = Color(0xFFF59E0B)
-private val BRACKET_PURPLE = Color(0xFFC084FC)
+internal val BRACKET_ORANGE = Color(0xFFF59E0B)
 private val BRACKET_PAIRS = listOf(
     '"' to '"',
     '“' to '”',
@@ -21,15 +16,8 @@ private val BRACKET_PAIRS = listOf(
     '《' to '》',
 )
 
-internal fun pickBracketHighlightColor(background: Color): Color {
-    val orangeContrast = contrastRatio(BRACKET_ORANGE, background)
-    val distance = colorDistance(BRACKET_ORANGE, background)
-    return if (orangeContrast >= 3.0 && distance >= 0.35) {
-        BRACKET_ORANGE
-    } else {
-        BRACKET_PURPLE
-    }
-}
+/** 只用用户手动选的颜色，未选时用默认橙；不做任何自动换色 */
+internal fun resolveBracketHighlightColor(custom: Color?): Color = custom ?: BRACKET_ORANGE
 
 internal fun highlightBracketPairs(content: String, color: Color): String {
     if (content.isEmpty()) return content
@@ -117,16 +105,3 @@ private fun Color.toCssHex(): String {
     return "#%02X%02X%02X".format(red, green, blue)
 }
 
-private fun contrastRatio(first: Color, second: Color): Double {
-    val firstLuminance = first.luminance().toDouble()
-    val secondLuminance = second.luminance().toDouble()
-    return (max(firstLuminance, secondLuminance) + 0.05) /
-        (min(firstLuminance, secondLuminance) + 0.05)
-}
-
-private fun colorDistance(first: Color, second: Color): Double {
-    val red = first.red - second.red
-    val green = first.green - second.green
-    val blue = first.blue - second.blue
-    return sqrt((red * red + green * green + blue * blue).toDouble()) / sqrt(3.0)
-}

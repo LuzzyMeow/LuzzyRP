@@ -345,6 +345,10 @@ class ChatService(
                 val updated = session.tryUpdate { it.bindConfig(settings) }
                 if (updated != null) conversationRepo.updateConversationConfig(updated)
             }
+            // 生成中的回复也算“已完成”，此时整理会把半截内容写进记忆
+            if (settings.rpMemory.enabled && !session.isGenerating) {
+                memoryConsolidationScheduler.onConversationOpened(bound)
+            }
         }
     }
 

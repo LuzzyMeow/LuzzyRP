@@ -118,6 +118,7 @@ fun RichTextContent(
     memoryLabels: Map<Int, String> = emptyMap(),
     memoryCitationsEnabled: Boolean = false,
     onClickMemory: (List<Int>) -> Unit = {},
+    enableBracketHighlight: Boolean = false,
 ) {
     val segments = remember(content, memoryLabels, memoryCitationsEnabled) {
         splitRichSegments(content).map { segment ->
@@ -144,6 +145,7 @@ fun RichTextContent(
                     streaming = streaming,
                     onClickCitation = onClickCitation,
                     onClickMemory = onClickMemory,
+                    enableBracketHighlight = enableBracketHighlight,
                 )
             }
         }

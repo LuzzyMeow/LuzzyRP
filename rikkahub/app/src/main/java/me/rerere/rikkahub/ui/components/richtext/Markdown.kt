@@ -143,18 +143,26 @@ fun MarkdownBlock(
     streaming: Boolean = false,
     onClickCitation: (String) -> Unit = {},
     onClickMemory: (List<Int>) -> Unit = {},
+    enableBracketHighlight: Boolean = false,
 ) {
     val enableLatexRendering = LocalSettings.current.displaySetting.enableLatexRendering
     val enableQuoteHighlight = LocalSettings.current.displaySetting.enableQuoteHighlight
+    val bracketHighlightEnabled = enableBracketHighlight &&
+        LocalSettings.current.displaySetting.enableBracketHighlight
+    val customBracketColor = LocalSettings.current.displaySetting.bracketHighlightColor
     val fontSize = LocalTextStyle.current.merge(style).fontSize
     val density = LocalDensity.current
     val quoteColor = MaterialTheme.colorScheme.tertiary
     val chatBackgroundColor = LocalChatBackgroundColor.current ?: MaterialTheme.colorScheme.background
-    val bracketHighlightColor = remember(chatBackgroundColor) {
-        pickBracketHighlightColor(chatBackgroundColor)
+    val bracketHighlightColor = remember(chatBackgroundColor, customBracketColor) {
+        resolveBracketHighlightColor(customBracketColor?.let { Color(it) })
     }
-    val highlightedContent = remember(content, bracketHighlightColor) {
-        highlightBracketPairs(content, bracketHighlightColor)
+    val highlightedContent = remember(content, bracketHighlightColor, bracketHighlightEnabled) {
+        if (bracketHighlightEnabled) {
+            highlightBracketPairs(content, bracketHighlightColor)
+        } else {
+            content
+        }
     }
     val defaultTheme = MaterialMarkdownDefaults.theme(style)
     val theme = remember(defaultTheme, fontSize, density, enableQuoteHighlight, quoteColor) {

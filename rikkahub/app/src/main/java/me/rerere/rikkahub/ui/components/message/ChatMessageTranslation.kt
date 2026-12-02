@@ -268,6 +268,7 @@ fun CollapsibleTranslationText(
                                         content = part.text,
                                         onClickCitation = onClickCitation,
                                         modifier = Modifier.fillMaxWidth(),
+                                        enableBracketHighlight = true,
                                     )
 
                                     is UIMessagePart.Image -> ZoomableAsyncImage(
@@ -287,6 +288,7 @@ fun CollapsibleTranslationText(
                         MarkdownBlock(
                             content = content,
                             onClickCitation = onClickCitation,
+                            enableBracketHighlight = true,
                             modifier = Modifier
                                 .padding(12.dp)
                                 .animateContentSize()

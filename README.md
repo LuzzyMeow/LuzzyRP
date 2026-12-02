@@ -112,6 +112,12 @@ rikkahub/app/build/outputs/apk/github/debug/app-github-universal-debug.apk
 
 > 只构建 debug。不要在未明确要求时执行 `assembleRelease`、`bundlePlayRelease` 或发布 AAB。
 
+## 版本号
+
+- **LuzzyRP**：`<上游前三段>.<自有第四段>`。前三位始终与同步的 RP-Hub 上游一致，只有第四位由我们递增；当前上游 `2.0.7`，本项目 `2.0.7.2`。
+- **LuzzyRi**：独立版本线，从 `1.0.0` 开始，当前 `1.0.38`。
+- 每次交付递增 `versionCode` 和 versionName 最后一段；Release 标签使用 LuzzyRP 版本号（如 `v2.0.7.2`）。
+
 ## 设计原则
 
 - **单一入口**：所有功能、文档和发布都从 `main` 进入；长期并行分支不再使用。

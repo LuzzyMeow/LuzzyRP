@@ -9,6 +9,8 @@
 - 仓库根目录：RP-Hub `2.0.7.2 / 29` WebView 壳，applicationId `com.luzzymeow.luzzyrp`。
 - `rikkahub/` 子目录：基于 RikkaHub `c08d720` 的 LuzzyRi 二创版，applicationId `com.luzzymeow.luzzyrp.rikkahub`，versionName `1.0.38`，versionCode `39`。
 
+版本号规则：LuzzyRP 的 versionName 前三位与上游 RP-Hub 保持一致，只有第四位由我们递增（上游 `2.0.7` 对应本项目 `2.0.7.2`）；LuzzyRi 使用独立的 `1.0.x` 版本线，从 `1.0.0` 开始。
+
 根目录 `documents/` 保存 LuzzyRi 上游参考与角色卡测试资料：
 
 - `documents/rikkahub/`：RikkaHub 在 `c08d720036857445038249220a9168009e3160a0` 的只读克隆，被 `.gitignore` 忽略；恢复命令见 `documents/README.md`。
@@ -85,6 +87,7 @@ PowerShell：
     app/build/outputs/apk/debug/app-debug.apk
 
 - 默认只在 `app/build/outputs/apk/debug/` 保留产物。只有用户明确确认这是最终交付版本后，才把副本放到桌面：`C:\Users\Administrator\Desktop\LuzzyRP-<versionName>-debug.apk`；未经确认的测试包不要放桌面。
+- versionName 的第四位是本项目自己的发布序号；前三位只在同步上游基线时随上游更新，不能自行改动。
 - 每次重新构建并交付 APK 时，必须递增 versionCode 与 versionName 的最后一段小版本号（如 `2.0.6.6` → `2.0.6.7` / `26` → `27`），并同步更新桌面文件名与本文件的版本信息。
 - 只发布 debug APK；除非用户明确要求，不要执行 assembleRelease。
 - release 构建需要根目录 keystore.properties，并且需要用户提供签名信息；没有 keystore 时 release signingConfig 不创建，debug 仍可正常构建。

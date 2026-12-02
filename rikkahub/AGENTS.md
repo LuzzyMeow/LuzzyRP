@@ -11,6 +11,8 @@
 
 当前 LuzzyRi 以 `1.0.38 / 39` 为构建目标；上一版基线为 `1.0.37 / 38`。`1.0.38` 把“使用角色头像”改为新建与导入角色的默认值，并保留已有角色已保存的开关值。
 
+版本线规则：LuzzyRi 从 `1.0.0` 开始独立递增，不跟随 RikkaHub 上游版本。LuzzyRP 的 versionName 前三位跟随 RP-Hub 上游，只有第四位是自有发布序号。
+
 ## documents 索引
 
 - `documents/rikkahub/`：`https://github.com/rikkahub/rikkahub` 在 `c08d720036857445038249220a9168009e3160a0` 的完整上游克隆，作为只读参考与后续 diff 基线。该目录被 `.gitignore` 忽略，不提交。需要恢复时执行：
@@ -76,6 +78,7 @@ RP-Hub 子工程对应桌面产物为 `C:\Users\Administrator\Desktop\LuzzyRP-<v
 ## 构建规则
 
 - 只构建 `assembleGithubDebug`；不要执行 `assembleRelease`、`bundlePlayRelease` 或上架 AAB。
+- LuzzyRi 的 versionName 始终使用独立的 `1.0.x` 版本线，从 `1.0.0` 起递增；不要改成 RikkaHub 上游版本号，也不要与 LuzzyRP 的 `2.0.x.y` 混用。
 - **每次重新构建并交付 APK 时，必须同时递增 versionCode 与 versionName 的最后一段小版本号**（例如 `1.0.1` → `1.0.2` / `2` → `3`），并同步更新桌面文件名、本文件的版本表和验证清单。
 - **未经用户确认的版本不要把 APK 副本放到桌面**；桌面只放用户确认后的最终交付包，其余版本留在构建输出目录或临时目录。
 - 调试构建同样不得出现“开发模式”“Debug Mode”、`DebugPage`、隐藏入口或测试专用页面；交付给用户测试的包必须是最终成品形态。

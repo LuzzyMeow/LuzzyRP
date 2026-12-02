@@ -127,6 +127,12 @@ PowerShell：
 - `node --check app/src/main/assets/rphub/assets/js/app.js` 通过。
 - `2.0.7.1 / 28` 真机验证单端降级：在 RP-Hub 供应商菜单已打开时临时禁用 LuzzyRi，6 秒后列表仍保留 STA1N API、DeepSeek、OpenRouter、SiliconFlow 与自定义入口；随后已立即恢复 LuzzyRi。供应商增删同样已完成双向真机验证。
 
+## Release v2.0.7.2
+
+- GitHub Release：`https://github.com/LuzzyMeow/LuzzyRP/releases/tag/v2.0.7.2`
+- 同时发布 `LuzzyRP-2.0.7.2-debug.apk` 与 `LuzzyRi-1.0.38-debug.apk`，均为 debug 包。
+- RP-Hub APK：20,802,386 bytes，SHA256 `9E6353076893B420A65BA242569783AC28D4A4078C890E83954437D6EACD75F0`。
+
 ## 设备验证记录（2026-11-30）
 
 已授权手机 `25098PN5AC`（ADB 序列号 `df97f3c4`）上的结果：

@@ -26,3 +26,9 @@ logs/
 *.class
 *.jar
 !gradle/wrapper/gradle-wrapper.jar
+
+# Local agent tooling and shell artifacts
+/.agents/
+/.claude/
+/$null
+/process.exit(2)

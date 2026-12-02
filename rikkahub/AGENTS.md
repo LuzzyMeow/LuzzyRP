@@ -1,17 +1,15 @@
 # AGENTS.md
 
-## 分支与版本
+## 仓库位置与版本
 
-LuzzyRP 从本版本起拆为两个并行分支。两个分支都**只发布 debug APK**，不执行 `assembleRelease`、`bundlePlayRelease` 或任何 release/AAB 发布。
+仓库只维护单 `main` 分支。本文件管辖 `rikkahub/` 子树；RP-Hub 子工程位于仓库根目录，两个子工程都只发布 debug APK，不执行 `assembleRelease`、`bundlePlayRelease` 或任何 release/AAB 发布。
 
-| 分支 | 项目形态 | 应用名 | applicationId | versionName / versionCode |
+| 目录 | 项目形态 | 应用名 | applicationId | versionName / versionCode |
 | --- | --- | --- | --- | --- |
-| `rp-hub` | RP-Hub 2.0.6.2 WebView 壳（当前线上版本） | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.6.2` / `22` |
-| `rikkahub` | 基于 RikkaHub `c08d720` 的 LuzzyRP 二创版 | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.0.38` / `39` |
+| `/` | RP-Hub WebView 壳 | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.7.2` / `29` |
+| `/rikkahub/` | 基于 RikkaHub `c08d720` 的 LuzzyRi 二创版 | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.0.38` / `39` |
 
-`rp-hub` 分支保留原 WebView 工程与 RP-Hub 静态资源；`rikkahub` 分支根目录是 RikkaHub 上游工程的最小改动副本。不要在两个分支之间直接复制构建产物；每个分支各自构建、各自校验。
-
-当前 `rikkahub` 工作副本以 `1.0.38 / 39` 为构建目标；上一版基线为 `1.0.37 / 38`。`1.0.38` 把“使用角色头像”改为新建与导入角色的默认值，并保留已有角色已保存的开关值。
+当前 LuzzyRi 以 `1.0.38 / 39` 为构建目标；上一版基线为 `1.0.37 / 38`。`1.0.38` 把“使用角色头像”改为新建与导入角色的默认值，并保留已有角色已保存的开关值。
 
 ## documents 索引
 
@@ -25,7 +23,7 @@ LuzzyRP 从本版本起拆为两个并行分支。两个分支都**只发布 deb
 
 ## 项目定位
 
-本分支是 LuzzyRP 的 RikkaHub 版本，基于 RikkaHub `c08d720`（上游声明的 3.3.1 工程）构建。业务主体仍是原生 Android Jetpack Compose 应用，LuzzyRP 只做最小必要定制。
+`rikkahub/` 是 LuzzyRi 子工程，基于 RikkaHub `c08d720`（上游声明的 3.3.1 工程）构建。业务主体仍是原生 Android Jetpack Compose 应用，LuzzyRP 只做最小必要定制。
 
 - applicationId：`com.luzzymeow.luzzyrp.rikkahub`；debug 后缀为 `.debug`
 - versionCode / versionName：`39` / `1.0.38`
@@ -53,14 +51,14 @@ LuzzyRP 从本版本起拆为两个并行分支。两个分支都**只发布 deb
 - Gradle 用户目录：`D:\.Luzzy\Tool\Gradle`
 - `local.properties` 需要包含 `sdk.dir=D:/.Luzzy/Tool/Android/Sdk`，不要提交。
 
-首次构建前，如 `web-ui/node_modules` 不存在：
+首次构建前，如 `rikkahub/web-ui/node_modules` 不存在：
 
-    cd D:\.Luzzy\LuzzyRP\web-ui
+    cd D:\.Luzzy\LuzzyRP\rikkahub\web-ui
     pnpm install --frozen-lockfile
 
 构建：
 
-    cd D:\.Luzzy\LuzzyRP
+    cd D:\.Luzzy\LuzzyRP\rikkahub
     $env:JAVA_HOME = 'D:\.Luzzy\Tool\Java\jdk-21'
     $env:GRADLE_USER_HOME = 'D:\.Luzzy\Tool\Gradle'
     .\gradlew.bat :app:assembleGithubDebug --no-daemon
@@ -73,7 +71,7 @@ LuzzyRP 从本版本起拆为两个并行分支。两个分支都**只发布 deb
 
     C:\Users\Administrator\Desktop\LuzzyRi-<versionName>-debug.apk
 
-RP-Hub 分支对应桌面产物为 `C:\Users\Administrator\Desktop\LuzzyRP-<versionName>-debug.apk`。安装包文件名前缀必须与手机桌面显示的应用名一致，版本号只作为后缀。
+RP-Hub 子工程对应桌面产物为 `C:\Users\Administrator\Desktop\LuzzyRP-<versionName>-debug.apk`。安装包文件名前缀必须与手机桌面显示的应用名一致，版本号只作为后缀。
 
 ## 构建规则
 
@@ -132,7 +130,7 @@ PNG 导入必须同时支持 `chara`（Base64 v2）与 `ccv3`（原始 v3 JSON�
 - `app/src/main/java/me/rerere/rikkahub/data/model/LuzzyExtraPresets.kt`
 - `app/src/main/java/me/rerere/rikkahub/data/datastore/SettingsNormalization.kt`
 
-预设内容由脚本从 `rp-hub` 分支的 `app/src/main/assets/rphub/assets/js/built-in-content.js` 直接以 Base64 迁移，**禁止手工修改、删减或重新排版内容**。`LuzzyRpPresets.kt` 是生成物；需要更新时重新从 `rp-hub` 源生成，而不是在 Kotlin 里改文本。
+预设内容由脚本从仓库根目录 RP-Hub 子工程的 `app/src/main/assets/rphub/assets/js/built-in-content.js` 直接以 Base64 迁移，**禁止手工修改、删减或重新排版内容**。`LuzzyRpPresets.kt` 是生成物；需要更新时重新从根目录 RP-Hub 源生成，而不是在 Kotlin 里改文本。
 
 结构：`破限` 与 4 条 `破限预注入` 保持独立；其余条目合并为单条 `RP-hub预设`；第二/第三人称为互斥预设，共 8 条。`COT` 已删除，`Learning Mode` / `学习模式` / `思维链` 在归一化时按旧 ID 或名称过滤；第二/第三人称仍保留在数据中，但从预设页与助手工具页列表隐藏，只能通过侧边栏用户设置弹窗切换叙事视角。
 
@@ -243,7 +241,7 @@ LuzzyRP 侧设置 → 高级设置 → 备份与转移 → “从 LuzzyRi 直接
 
 ### 9. 默认字体与占位符
 
-- `app/src/main/res/font/alibaba_puhuiti_{regular,medium,bold}.ttf`：从 `rp-hub` 分支的 woff2 转出的阿里巴巴普惠体 3.0，三个字重。
+- `app/src/main/res/font/alibaba_puhuiti_{regular,medium,bold}.ttf`：从仓库根目录 RP-Hub 子工程的 woff2 转出的阿里巴巴普惠体 3.0，三个字重。
 - `app/src/main/java/me/rerere/rikkahub/ui/theme/AlibabaPuHuiTi.kt`：`FontFamily` 定义。
 - `app/src/main/java/me/rerere/rikkahub/ui/theme/Type.kt`：`Typography(AlibabaPuHuiTi)`，全应用 Material3 排版默认字体。
 - `app/src/main/java/me/rerere/rikkahub/ui/theme/ChatFont.kt`：聊天字体 `DEFAULT` 与自定义字体加载失败时回退到普惠体。

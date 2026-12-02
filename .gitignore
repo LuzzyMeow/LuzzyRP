@@ -1,28 +1,14 @@
-# Gradle
-.gradle/
-build/
-local.properties
-.kotlin/
-
-# IDE
-.idea/
 *.iml
-.vscode/
+.gradle
+/local.properties
+/.idea
 .DS_Store
-Thumbs.db
-
-# Keystore（签名密钥严禁入库）
-*.jks
-*.keystore
-!debug.keystore
-keystore.properties
-
-# Logs and temporary files
-*.log
-logs/
-*.bak
-
-# Java
-*.class
-*.jar
-!gradle/wrapper/gradle-wrapper.jar
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+.cursor
+.history
+.kotlin
+documents/rikkahub/

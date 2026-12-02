@@ -1,222 +1,99 @@
 <div align="center">
+  <img src="docs/icon.png" alt="App Icon" width="100" />
+  <h1>RikkaHub</h1>
 
-<img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="96" alt="LuzzyRP 图标" />
+A native Android LLM chat client that supports switching between different providers for
+conversations 🤖💬
 
-# LuzzyRP
+Click to join our Discord server 👉 [【RikkaHub】](https://discord.gg/9weBqxe5c4)
 
-**RP-Hub 的 Android WebView 封装**
-
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://www.android.com/)
-[![Kotlin](https://img.shields.io/badge/Kotlin-JVM%2017-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
-[![Upstream](https://img.shields.io/badge/RP--Hub-2.0.6-4FC08D?logo=vue.js&logoColor=white)](https://github.com/STA1N156/RP-Hub)
-[![License](https://img.shields.io/badge/License-AGPL--3.0%20%2B%20CC%20BY--NC%204.0-3E6389)](#许可证与署名)
-
+[简体中文](README_ZH_CN.md) | [繁體中文](README_ZH_TW.md) | English
 </div>
 
+<div align="center">
+  <img src="docs/img/poster.png" alt="RikkaHub" width="800" />
+</div>
+
+## 🚀 Download
+
+🔗 [Download from Website](https://rikka-ai.com/download) (Recommended)
+
+🔗 [Download from Google Play](https://play.google.com/store/apps/details?id=me.rerere.rikkahub)
+
+> [!WARNING]
+> There are many forked versions of RikkaHub. Issues with forks are unrelated to RikkaHub, so please use forks with caution to avoid privacy leaks or excessive permission requests.
+
+## 💖 Sponsors
+
+| Sponsor | Description |
+|:---:|:---|
+| <img src="docs/sponsors/sta1n.png" alt="STA1N API" width="50" /><br /><b><a href="https://sta1n.ai">STA1N API🍪</a></b> | 感谢<a href="https://sta1n.ai">STA1N API</a>对本项目的赞助！STA1N API 是一家专注于 RP（角色扮演）的 API 提供商。 |
+| <img src="docs/sponsors/api-mart.png" alt="APIMart" width="50" /><br /><b><a href="https://go.apimart.ai/gh-rikkahub">APIMart</a></b> | Thanks to APIMart for sponsoring this project! APIMart is a low-cost API platform for AI image & video generation — GPT-Image-2 from $0.006/image, 160+ images per dollar. One async API covers both image and video: submit a task, get an ID, fetch results via polling or callback. Batch tens of thousands of images without timeouts, switch models without changing code. Pay-as-you-go with no monthly fee — <a href="https://go.apimart.ai/gh-rikkahub">sign up here</a> to get started. |
+| <img src="docs/sponsors/suixiang.jpg" alt="随想AI中转" width="50" /><br /><b><a href="https://sui-xiang.com">随想AI中转</a></b> | 感谢<a href="https://sui-xiang.com">随想AI中转</a>对本项目的赞助！随想AI中转 是一家可靠高效的 API 中继服务提供商，提供 Claude、Codex、Gemini 等的中继服务。注重隐私的中转站·无数据倒卖·无模型掺水，隐私，透明，极速售后。新账户注册每日签到就送 0.5 元测试额度，充值额度 1:1，无需订阅，按量付费。多线路冗余、跨区域容灾、自动故障切换，长链路 SSE 不中断。99.9% 可用性，关键调用从不掉队。 |
+| <img src="docs/sponsors/ztest.png" alt="真测 ztest.ai" width="50" /><br /><b><a href="https://ztest.ai">真测 ztest.ai</a></b> | 感谢<a href="https://ztest.ai">真测 ztest.ai</a>对本项目的赞助！真测 ztest.ai 是一个 AI 中转站模型检测平台，检测结果数据全公开，23 项探针覆盖协议、身份、能力、内容完整性、安全性、性能六大维度，交叉印证识别伪造与降级。作为独立第三方验证平台，实时监测 AI 中转站的模型真实性、响应质量与服务可用性。 |
+| <img src="docs/sponsors/maru.png" alt="MaruCode" width="50" /><br /><b><a href="https://api.muteki.site/register?aff=Rikkahub&promo=Rikkahub">MaruCode</a></b> | <b><a href="https://api.muteki.site/register?aff=Rikkahub&promo=Rikkahub">MaruCode</a></b> 是一家偶尔做做慈善的小破站 API，自营号池，主要提供 Codex、Claude Code、GPT Image 等主流模型，支持 Websocket 协议，明码标价(Codex 0.25x, CC 1.5x)，透明汇率(1:1)，<a href="https://api.muteki.site/register?aff=Rikkahub&promo=Rikkahub">新用户注册送 2 刀</a>。<a href="https://images-2.muteki.site">生图工作台🖼️</a> |
+| <img src="docs/sponsors/naapi.png" alt="NaAPI 钠API" width="50" /><br /><b><a href="https://naapi.cc/register?aff=rikkahub">NaAPI 钠API</a></b> | 感谢<a href="https://naapi.cc/register?aff=rikkahub">NaAPI</a>（naapi.cc）对本项目的赞助！NaAPI 是一个兼容 OpenAI 的 LLM 网关，以优惠价格稳定提供 OpenAI、Anthropic、Google 等厂商的 300+ 款模型。只需一个 Base URL 和一个 Key 即可接入；多线路冗余、自动故障切换，长链路 SSE 不中断；严格按量付费，充值 1:1，无需订阅，无隐藏加价。 |
+
+## ✨ Features
+
+- 🎨 Material 3 Expressive design
+- 📦 Workspace: a proot-based Linux agent environment
+- 📱 Phone Use: let the AI operate your phone
+- 🎬 Media generation (image and video)
+- 🔄 Multiple AI Provider Support: custom API / URL / models (all OpenAI, Google, Anthropic compatible api)
+- 🖥️ Web access for multi-platform use
+- 🛠️ MCP and Skills support
+- 📝 Markdown Rendering (with code highlighting, Latex formulas, tables, Mermaid)
+- 🔍 Search capabilities (Exa, Tavily, Zhipu, LinkUp, Brave, Perplexity, etc.)
+- 🧩 Prompt variables (model name, time, etc.)
+- 🤳 QR code export and import for providers
+- 🤖 Agent customization
+- 🧠 File-based memory
+- 📝 AI Translation
+- 🌐 Custom HTTP request headers and request bodies
+- 💌 Silly Tavern character card import
+
+## ✨ Development
+
 > [!IMPORTANT]
-> 项目已重启。当前版本不再包含旧版的 `assets/ext` 扩展层、`LuzzyBridge`、独立主题或同步补丁工具链。
-> 现在它是一个尽量保持上游原貌的 Android WebView 壳：业务界面和前端逻辑来自 RP-Hub 2.0.6，Kotlin 负责启动、资源解压、文件选择、下载、系统界面适配，以及 Anysearch 的受限原生检索桥。
+> This project does not accept pull requests (PRs).
 
-## 下载
+This project is developed using [Android Studio](https://developer.android.com/studio).
 
-前往 [Releases](https://github.com/LuzzyMeow/LuzzyRP/releases) 下载最新的 Debug APK。
+Technology stack documentation:
 
-| 项目 | 当前值 |
-| --- | --- |
-| 应用版本 | `2.0.6.2-debug` |
-| versionCode | `22` |
-| Debug 包名 | `com.luzzymeow.luzzyrp.debug` |
-| Release 包名 | `com.luzzymeow.luzzyrp` |
-| 最低系统 | Android 8.0（API 26） |
-| targetSdk / compileSdk | 37 / 37 |
+- [Kotlin](https://kotlinlang.org/) (Development language)
+- [Koin](https://insert-koin.io/) (Dependency Injection)
+- [Jetpack Compose](https://developer.android.com/jetpack/compose) (UI framework)
+- [DataStore](https://developer.android.com/topic/libraries/architecture/datastore) (Preference data
+  storage)
+- [Room](https://developer.android.com/training/data-storage/room) (Database)
+- [Coil](https://coil-kt.github.io/coil/) (Image loading)
+- [Material 3 Expressive](https://m3.material.io/) (UI design)
+- [Navigation 3](https://developer.android.com/guide/navigation/navigation-3) (Navigation)
+- [Okhttp](https://square.github.io/okhttp/) (HTTP client)
+- [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) (JSON serialization)
 
-Debug 包使用 Android 调试签名，可与 Release 包共存，但不作为正式签名分发版本。
+> [!TIP]
+> You need a `google-services.json` file at `app` folder to build the app.
 
-## 项目定位
+## 💰 Donate
 
-LuzzyRP 将 RP-Hub 2.0.6 的静态前端打包进 APK，并在应用私有目录中解压后通过 WebView 加载。壳不实现聊天、角色卡、记忆或模型请求逻辑，也不充当聊天后端。
+* [Ko-fi](https://ko-fi.com/reovodev)
+* [爱发电](https://afdian.com/a/reovo)
 
-当前实现保留的能力：
+## ⭐ Star History
 
-- 主对话、角色卡工坊和小说页面；
-- 角色卡、世界书、正则、剧情分支、记忆、工具调用等上游前端能力；
-- 本地资源解压与版本签名失效机制；
-- 系统文件选择器，用于 `input[type=file]`；
-- 常规 HTTP/HTTPS 下载，保存到系统下载目录；
-- Anysearch 联网搜索与网页读取，API Key 可留空使用匿名额度；
-- 关键词检索、Anysearch 联网搜索和随机生成默认开启；
-- 全局默认字体为本地打包的阿里巴巴普惠体 3.0；
-- WebView 返回键、系统栏与刘海屏 inset 适配；
-- Debug 构建的 WebView 远程调试；
-- JavaScript Console 转发到 Logcat，标签为 `JSConsole`。
+If you like this project, please give it a star ⭐
 
-## 运行要求与限制
+<a href="https://www.star-history.com/?type=date&repos=re-ovo%2Frikkahub">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=re-ovo/rikkahub&type=date&theme=dark&legend=top-left&sealed_token=qSytWeq7LkzQQViTjK0MYlvvA_qkfuwjOxOqgbRpLUZZwok5rO6LXhpVL7Mq-q3o89BfKpzE7g66BCy18H6eiqTsD8czD0J-HejLqmHy-npcvCTHu11wZw" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=re-ovo/rikkahub&type=date&legend=top-left&sealed_token=qSytWeq7LkzQQViTjK0MYlvvA_qkfuwjOxOqgbRpLUZZwok5rO6LXhpVL7Mq-q3o89BfKpzE7g66BCy18H6eiqTsD8czD0J-HejLqmHy-npcvCTHu11wZw" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=re-ovo/rikkahub&type=date&legend=top-left&sealed_token=qSytWeq7LkzQQViTjK0MYlvvA_qkfuwjOxOqgbRpLUZZwok5rO6LXhpVL7Mq-q3o89BfKpzE7g66BCy18H6eiqTsD8czD0J-HejLqmHy-npcvCTHu11wZw" />
+ </picture>
+</a>
 
-- 需要 Android 8.0 或更高版本，并建议保持系统 WebView 为最新版本。
-- 应用页面、主要业务脚本、普惠体与 `vendor` 下的三个运行时库随 APK 打包，但 Vue、Tailwind、部分展示字体及嵌入页依赖仍从 CDN 加载，因此不是完全离线应用。
-- 调用模型服务需要网络，并且服务端必须允许来自 WebView 页面的跨域请求（CORS）。
-- 当前下载桥只处理常规 HTTP/HTTPS URL。`blob:` URL 由 WebView 内部生成，系统 `DownloadManager` 无法消费，相关前端导出不会由原生层接管。
-- 原生桥只开放 Anysearch `search` / `extract`，不是通用网络代理；旧版 `LuzzyBridge` 仍未恢复，前端不能调用旧的 Luzzy 原生扩展接口。
-- `presence-server` 是可选更新检测与云端备份服务，不是聊天后端，也不是运行 Android 壳的必需组件。
+## 📄 License
 
-## 构建
-
-### 环境
-
-| 工具 | 版本或位置 |
-| --- | --- |
-| JDK | 21 |
-| Android SDK | API 37 |
-| Gradle | 9.4.1，使用仓库 Wrapper |
-| Android Gradle Plugin | 9.2.1 |
-| Kotlin/JVM 目标 | Java 17 / JVM 17 |
-
-本机参考路径：
-
-- JDK：`D:\.Luzzy\Tool\Java\jdk-21`
-- Android SDK：`D:\.Luzzy\Tool\Android\Sdk`
-- Gradle 用户目录：`D:\.Luzzy\Tool\Gradle`
-
-### Windows PowerShell
-
-```powershell
-cd D:\.Luzzy\LuzzyRP
-$env:JAVA_HOME = 'D:\.Luzzy\Tool\Java\jdk-21'
-$env:ANDROID_HOME = 'D:\.Luzzy\Tool\Android\Sdk'
-$env:ANDROID_SDK_ROOT = 'D:\.Luzzy\Tool\Android\Sdk'
-$env:GRADLE_USER_HOME = 'D:\.Luzzy\Tool\Gradle'
-.\gradlew.bat :app:assembleDebug --no-daemon
-```
-
-如果环境变量已经生效，可以只运行：
-
-```powershell
-.\gradlew.bat :app:assembleDebug --no-daemon
-```
-
-### macOS / Linux
-
-```bash
-./gradlew :app:assembleDebug --no-daemon
-```
-
-默认只构建 Debug。除非明确需要，不要执行 `assembleRelease`。
-
-构建产物：
-
-```text
-app/build/outputs/apk/debug/app-debug.apk
-```
-
-本机每次生成新的 Debug APK 后，会同步副本到：
-
-```text
-C:\Users\Administrator\Desktop\LuzzyRP-2.0.6.2-debug.apk
-```
-
-## 架构
-
-```text
-MainActivity
-├── AssetExtractor
-│   └── assets/rphub → filesDir/rphub
-├── WebViewSetup
-│   └── file://.../rphub/index.html
-├── FileChooserHandler
-│   └── WebChromeClient.onShowFileChooser → 系统文件选择器
-├── DownloadHandler
-│   └── DownloadListener → DownloadManager（仅 HTTP/HTTPS）
-├── AnysearchBridge
-│   └── window.LuzzyAnysearchNative → api.anysearch.com/v1/search | /v1/extract
-└── WindowInsets / OnBackPressedDispatcher
-    └── 系统栏适配与 WebView 返回导航
-```
-
-### 资源更新
-
-`AssetExtractor` 只解压 `app/src/main/assets/rphub`。构建时，`app/build.gradle.kts` 根据文件数量、总大小和最新修改时间生成 `BuildConfig.ASSET_SIGNATURE`；应用私有目录中的签名不一致时重新解压资源。
-
-新增资源根目录时，必须同步调整 `AssetExtractor.kt` 和签名计算。
-
-### Debug 调试
-
-- WebView 远程调试仅在 Debug 构建开启；
-- 前端 Console 输出可在 Logcat 中按 `JSConsole` 标签查看；
-- 可用 `adb logcat -s JSConsole` 过滤前端日志。
-
-## 目录结构
-
-```text
-LuzzyRP/
-├── app/
-│   ├── build.gradle.kts
-│   ├── proguard-rules.pro
-│   └── src/main/
-│       ├── AndroidManifest.xml
-│       ├── assets/rphub/                 # RP-Hub 2.0.6 上游静态资源
-│       │   ├── index.html               # 主页面
-│       │   ├── character/index.html     # 角色卡工坊
-│       │   ├── novel/index.html         # 小说页面
-│       │   ├── assets/css/              # 页面样式与主题变量
-│       │   ├── assets/js/               # 前端业务逻辑
-│       │   ├── presence-server/         # 可选更新检测与云端备份服务
-│       │   └── vendor/                   # marked、DOMPurify、Sortable
-│       ├── java/com/luzzymeow/luzzyrp/
-│       │   ├── MainActivity.kt
-│       │   ├── util/AssetExtractor.kt
-│       │   └── web/
-│       │       ├── WebViewSetup.kt
-│       │       ├── FileChooserHandler.kt
-│       │       ├── DownloadHandler.kt
-│       │       └── AnysearchBridge.kt
-│       └── res/                          # 图标、颜色与应用名称
-├── gradle/
-│   ├── libs.versions.toml                # 依赖版本统一入口
-│   └── wrapper/
-├── build.gradle.kts
-├── settings.gradle.kts
-├── gradle.properties
-├── gradlew / gradlew.bat
-├── LICENSE                              # 上游 CC BY-NC 4.0
-├── LICENSE-AGPL-3.0                     # AGPL-3.0
-└── README.md
-```
-
-## 开发约定
-
-- `app/src/main/assets/rphub` 视为上游原始树。升级上游时整棵替换，再补回 `vendor` 下三个本地运行时库。
-- 不要恢复已删除的 `assets/ext`、旧 `LuzzyBridge` 或旧同步工具脚本；`AnysearchBridge` 是唯一保留的原生 JS 桥。
-- `vendor` 下只保留 `marked.min.js`、`purify.min.js`、`Sortable.min.js`。
-- 全局字体使用本地 `assets/fonts/AlibabaPuHuiTi-3-*.woff2`；UI 模板里的字体声明仍可覆盖全局字体。
-- `built-in-content.js` 中的 `<nsfw_rules>` 规则段不可修改。
-- 升级上游后同步修改 `app/build.gradle.kts` 的 `versionCode` / `versionName`、`WebViewSetup.kt` 的 UA 后缀，并重新构建 Debug。
-- UA 后缀当前为 `LuzzyRP/2.0.6.2`。
-- `local.properties`、`keystore.properties`、构建产物和 `.gradle` 均不提交。
-- Release 签名需要根目录 `keystore.properties` 和对应密钥文件；没有签名配置时 Debug 仍可正常构建。
-- 当前没有测试源码。最低验证门槛是 `:app:assembleDebug` 成功；不要声称运行了不存在的自动化测试。
-
-## 与上游的关系
-
-- 上游仓库：[STA1N156/RP-Hub](https://github.com/STA1N156/RP-Hub)
-- 上游在线页面：[sta1n156.github.io/RP-Hub](https://sta1n156.github.io/RP-Hub/)
-- 当前基线：RP-Hub 2.0.6
-- LuzzyRP 的改动集中在 Android 壳、资源打包、文件与下载适配，以及重启时对旧扩展层的移除。
-
-上游前端文档分别位于：
-
-- [简体中文说明](app/src/main/assets/rphub/README.md)
-- [English README](app/src/main/assets/rphub/README.en.md)
-
-## 许可证与署名
-
-本项目基于 **[RP-Hub](https://github.com/STA1N156/RP-Hub)** 二次封装，上游作者为 **STA1N156**。
-
-- `app/src/main/assets/rphub` 中的上游内容遵循 **Creative Commons Attribution-NonCommercial 4.0 International（CC BY-NC 4.0）**，完整文本见 [`LICENSE`](LICENSE)。
-- LuzzyRP 原创 Android 壳及本项目材料按 **GNU Affero General Public License v3.0（AGPL-3.0）** 提供，完整文本见 [`LICENSE-AGPL-3.0`](LICENSE-AGPL-3.0)。
-- 使用、修改和分发时必须保留署名、许可文本，并标明修改。上游明确禁止商业用途；本项目同样不用于商业分发、付费集成或广告变现。
-
-## 验证状态
-
-当前仓库没有自动化测试源码，也没有连接可用于安装验证的 Android 设备。发布流程以 Debug 构建、APK 元数据和文件校验为主要验证依据；真机首页、返回键与文件选择验证需在设备可用时执行。
-
-问题与建议请提交到 [Issues](https://github.com/LuzzyMeow/LuzzyRP/issues)。
+This project is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0).

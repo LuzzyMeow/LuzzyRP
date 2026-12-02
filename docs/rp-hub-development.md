@@ -138,6 +138,7 @@ PowerShell：
 
 - GitHub Release：`https://github.com/LuzzyMeow/LuzzyRP/releases/tag/v2.0.6.7`
 - 同时发布 `LuzzyRP-2.0.6.7-debug.apk` 与 `LuzzyRi-1.0.38-debug.apk`，均为 debug 包。
+- 授权手机 `df97f3c4` 覆盖安装后为 `2.0.6.7 / 30`，`files/rphub` 与既有角色/聊天数据保留。
 
 ## 设备验证记录（2026-11-30）
 

@@ -6,7 +6,7 @@
 
 | 目录 | 项目形态 | 应用名 | applicationId | versionName / versionCode |
 | --- | --- | --- | --- | --- |
-| `/` | RP-Hub WebView 壳 | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.6.7` / `30` |
+| `/` | RP-Hub WebView 壳 | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.6.7` / `30`（已装机） |
 | `/rikkahub/` | 基于 RikkaHub `c08d720` 的 LuzzyRi 二创版 | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.0.38` / `39` |
 
 当前 LuzzyRi 以 `1.0.38 / 39` 为构建目标；上一版基线为 `1.0.37 / 38`。`1.0.38` 把“使用角色头像”改为新建与导入角色的默认值，并保留已有角色已保存的开关值。
@@ -411,6 +411,7 @@ LuzzyRP 侧设置 → 高级设置 → 备份与转移 → “从 LuzzyRi 直接
 - GitHub Release：`https://github.com/LuzzyMeow/LuzzyRP/releases/tag/v2.0.6.7`。
 - 资产：`LuzzyRi-1.0.38-debug.apk` 与 `LuzzyRP-2.0.6.7-debug.apk`，均为 debug 包。
 - 早期内部编号 `2.0.7.x` 未对外发布，已按“前三段跟随上游 `2.0.6`”的规则废弃。
+- 真机 `df97f3c4` 覆盖安装后 `dumpsys package` 为 LuzzyRP `2.0.6.7 / 30`、LuzzyRi `1.0.38 / 39`，与 Release 资产一致；`run-as` 可见 RP-Hub `files/rphub` 与 LuzzyRi `files/current.db` 均保留。
 - `Assistant.useAssistantAvatar` 默认 `true`；PNG/酒馆导入和新建角色不再默认使用模型头像，RP-Hub 快照导入的新角色也启用。已有角色保存值不被默认值迁移覆盖。
 
 ## 2026-12-02 静态验证（1.0.36 / 37）

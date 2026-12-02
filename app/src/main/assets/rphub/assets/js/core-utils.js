@@ -897,7 +897,46 @@ window.RPHubUtils = {
         img.src = src;
     });
 
-    const downloadBlob = (blob, filename, options = {}) => {
+    const blobToBase64 = (blob) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            const result = String(reader.result || '');
+            const comma = result.indexOf(',');
+            if (comma < 0) {
+                reject(new Error('Base64 encode failed'));
+                return;
+            }
+            resolve(result.slice(comma + 1));
+        };
+        reader.onerror = () => reject(reader.error || new Error('Base64 encode failed'));
+        reader.readAsDataURL(blob);
+    });
+
+    const downloadBlob = async (blob, filename, options = {}) => {
+        const nativeBridge = window.LuzzyExportNative;
+        let nativeError = null;
+        if (nativeBridge && typeof nativeBridge.saveBase64 === 'function') {
+            try {
+                const base64 = await blobToBase64(blob);
+                const raw = nativeBridge.saveBase64(
+                    filename,
+                    blob.type || 'application/octet-stream',
+                    base64
+                );
+                const result = JSON.parse(raw || '{}');
+                if (result.ok) {
+                    return result;
+                }
+                nativeError = new Error(result.error || '导出失败');
+            } catch (error) {
+                nativeError = error;
+            }
+        }
+
+        if (/Android/i.test(navigator.userAgent || '')) {
+            throw nativeError || new Error('原生导出桥不可用，请更新 LuzzyRP 后重试');
+        }
+
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -917,6 +956,7 @@ window.RPHubUtils = {
         } else {
             cleanup();
         }
+        return { ok: true, displayName: filename };
     };
 
     window.RPHubCardUtils = {

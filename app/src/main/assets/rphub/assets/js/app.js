@@ -126,7 +126,7 @@ const {
 const { prompts: BUILTIN_PROMPTS } = window.RPHubBuiltinContent;
 const {
     activeTools: activeToolConfig,
-    apiProviderOptions,
+    apiProviderOptions: baseApiProviderOptions,
     defaultApiConfig: DEFAULT_API_CONFIG,
     defaultApiProviderId: DEFAULT_API_PROVIDER_ID,
     imageGenBaseUrl: IMAGE_GEN_BASE_URL,
@@ -628,6 +628,7 @@ const app = createApp({
             return Number.isFinite(size) ? Math.max(12, Math.min(20, Math.round(size))) : 16;
         };
 
+        const apiProviderOptions = reactive([...baseApiProviderOptions]);
         const showApiProviderSelector = ref(false);
         const customApiProviderOption = {
             id: 'custom',
@@ -650,6 +651,7 @@ const app = createApp({
                 settings.customApiUrl = settings.apiUrl || '';
             }
         };
+        let staleModelProviderId = '';
         const normalizeApiProviderSettings = (savedSettings = settings) => {
             if (!settings.apiProviderKeys || typeof settings.apiProviderKeys !== 'object' || Array.isArray(settings.apiProviderKeys)) {
                 settings.apiProviderKeys = {};
@@ -685,6 +687,19 @@ const app = createApp({
                 settings.apiProviderKeys[settings.apiProviderId] = settings.apiKey;
             }
             settings.apiKey = settings.apiProviderKeys[settings.apiProviderId] || '';
+            if (!settings.apiKey && !isCustomApiProviderId(settings.apiProviderId)) {
+                const configuredProvider = apiProviderOptions.find(candidate =>
+                    candidate.id !== settings.apiProviderId &&
+                    candidate.apiUrl &&
+                    settings.apiProviderKeys[candidate.id]
+                );
+                if (configuredProvider) {
+                    staleModelProviderId = settings.apiProviderId;
+                    settings.apiProviderId = configuredProvider.id;
+                    settings.apiUrl = configuredProvider.apiUrl;
+                    settings.apiKey = settings.apiProviderKeys[configuredProvider.id] || '';
+                }
+            }
         };
         const selectedApiProvider = computed(() => {
             if (isCustomApiProviderId(settings.apiProviderId)) return customApiProviderOption;
@@ -700,6 +715,15 @@ const app = createApp({
                 ? settings.customApiUrl || ''
                 : provider.apiUrl;
             settings.apiKey = settings.apiProviderKeys[provider.id] || '';
+            const syncedModels = syncedProviderModels.get(provider.id) || [];
+            if (syncedModels.length) {
+                availableModels.value = syncedModels
+                    .map(model => String(model?.modelId || '').trim())
+                    .filter(Boolean)
+                    .map(id => ({ id, name: id }));
+            } else {
+                availableModels.value = [];
+            }
             showApiProviderSelector.value = false;
         };
         normalizeApiProviderSettings();
@@ -716,6 +740,224 @@ const app = createApp({
                 settings.customApiUrl = newUrl || '';
             }
         });
+
+        const syncedProviderModels = new Map();
+        const syncedProviderIds = new Set();
+        let providerSyncReady = false;
+        let providerSyncPushTimer = null;
+        let lastCustomApiUrl = '';
+        let lastProviderReadSignature = '';
+        const pendingProviderKeys = new Map();
+        const PROVIDER_KEY_PUSH_WINDOW_MS = 8000;
+
+        const syncedProviderId = (id) => `luzzy:${id}`;
+        const isSyncedProviderId = (id) => String(id || '').startsWith('luzzy:');
+        const providerTypeOfUrl = (url) => {
+            const normalized = String(url || '').toLowerCase();
+            if (normalized.includes('anthropic.com')) return 'claude';
+            if (normalized.includes('generativelanguage.googleapis.com') ||
+                normalized.includes('aiplatform.googleapis.com')) {
+                return 'google';
+            }
+            return 'openai';
+        };
+        const findProviderForSynced = (provider) => {
+            const id = syncedProviderId(provider.id);
+            return apiProviderOptions.find(item => item.id === id)
+                || (provider.baseUrl
+                    ? apiProviderOptions.find(item => item.apiUrl &&
+                        normalizeApiProviderUrl(item.apiUrl) === normalizeApiProviderUrl(provider.baseUrl))
+                    : null);
+        };
+        const providerReadSignature = (providers) => JSON.stringify(
+            providers
+                .map(provider => ({
+                    id: String(provider?.id || ''),
+                    name: String(provider?.name || ''),
+                    baseUrl: String(provider?.baseUrl || ''),
+                    apiKey: String(provider?.apiKey || ''),
+                    models: (Array.isArray(provider?.models) ? provider.models : [])
+                        .map(model => String(model?.modelId || model || ''))
+                        .filter(Boolean),
+                }))
+                .sort((left, right) => left.id.localeCompare(right.id))
+        );
+        const refreshSyncedProviders = () => {
+            const bridge = window.LuzzyProviderSyncNative;
+            if (!bridge || typeof bridge.readProviders !== 'function') return;
+            const raw = bridge.readProviders();
+            if (!raw) return;
+            let providers;
+            try {
+                providers = JSON.parse(raw);
+            } catch (error) {
+                return;
+            }
+            if (!Array.isArray(providers)) return;
+            const wasReady = providerSyncReady;
+            const signature = providerReadSignature(providers);
+            const providersChanged = signature !== lastProviderReadSignature;
+            lastProviderReadSignature = signature;
+            const now = Date.now();
+            pendingProviderKeys.forEach((pending, id) => {
+                if (pending.until <= now) pendingProviderKeys.delete(id);
+            });
+            const seen = new Set();
+            providers.forEach(provider => {
+                const providerId = String(provider?.id || '').trim();
+                const baseUrl = String(provider?.baseUrl || '').trim();
+                const apiKey = String(provider?.apiKey || '');
+                if (!providerId || (!baseUrl && !apiKey)) return;
+                const existing = findProviderForSynced({ ...provider, baseUrl });
+                const targetId = existing?.id || syncedProviderId(providerId);
+                if (!existing) {
+                    apiProviderOptions.push({
+                        id: targetId,
+                        name: String(provider?.name || '').trim() || 'LuzzyRi',
+                        apiUrl: baseUrl,
+                        icon: '',
+                    });
+                } else if (isSyncedProviderId(existing.id)) {
+                    existing.name = String(provider?.name || existing.name).trim() || existing.name;
+                    existing.apiUrl = baseUrl || existing.apiUrl;
+                }
+                const localKey = settings.apiProviderKeys[targetId];
+                const pending = pendingProviderKeys.get(normalizeApiProviderUrl(baseUrl));
+                const keepLocalKey = !apiKey && localKey &&
+                    pending && pending.until > now;
+                if (!keepLocalKey && localKey !== apiKey) {
+                    settings.apiProviderKeys[targetId] = apiKey;
+                } else if (typeof localKey !== 'string') {
+                    settings.apiProviderKeys[targetId] = '';
+                }
+                syncedProviderModels.set(
+                    targetId,
+                    Array.isArray(provider?.models) ? provider.models : []
+                );
+                syncedProviderIds.add(targetId);
+                seen.add(targetId);
+            });
+            for (let index = apiProviderOptions.length - 1; index >= 0; index -= 1) {
+                const id = apiProviderOptions[index].id;
+                if (isSyncedProviderId(id) && !seen.has(id)) {
+                    apiProviderOptions.splice(index, 1);
+                    syncedProviderIds.delete(id);
+                    delete settings.apiProviderKeys[id];
+                    if (settings.apiProviderId === id) {
+                        settings.apiProviderId = 'custom';
+                        settings.apiUrl = settings.customApiUrl || '';
+                        settings.apiKey = settings.apiProviderKeys.custom || '';
+                    }
+                }
+            }
+            providerSyncReady = true;
+            if (!wasReady || providersChanged) scheduleProviderSyncPush();
+        };
+        const buildProviderSyncPatch = () => {
+            const providers = [];
+            const activeProviderId = settings.apiProviderId;
+            const modelOwnerId = !settings.apiKey && !isCustomApiProviderId(activeProviderId)
+                ? (apiProviderOptions.find(provider =>
+                    provider.id !== activeProviderId &&
+                    !isSyncedProviderId(provider.id) &&
+                    provider.apiUrl &&
+                    settings.apiProviderKeys?.[provider.id]
+                )?.id || activeProviderId)
+                : activeProviderId;
+            const activeModelIds = availableModels.value
+                .map(model => String(model?.id || model?.modelId || '').trim())
+                .filter(Boolean)
+                .filter(id => !isEmbeddingModelId(id));
+            apiProviderOptions.forEach(provider => {
+                if (!provider.apiUrl) return;
+                const apiKey = settings.apiProviderKeys?.[provider.id] || '';
+                const modelIds = new Set((syncedProviderModels.get(provider.id) || [])
+                    .map(model => String(model?.modelId || '').trim())
+                    .filter(Boolean));
+                if (provider.id === modelOwnerId) {
+                    activeModelIds.forEach(id => modelIds.add(id));
+                    [
+                        settings.model,
+                        settings.qualityModel,
+                        settings.balancedModel,
+                        settings.fastModel,
+                    ].filter(Boolean).forEach(id => modelIds.add(String(id)));
+                }
+                if (staleModelProviderId && provider.id === staleModelProviderId &&
+                    provider.id !== modelOwnerId) {
+                    activeModelIds.forEach(id => modelIds.delete(id));
+                    [
+                        settings.model,
+                        settings.qualityModel,
+                        settings.balancedModel,
+                        settings.fastModel,
+                    ].filter(Boolean).forEach(id => modelIds.delete(String(id)));
+                }
+                const syncId = isSyncedProviderId(provider.id)
+                        ? provider.id.slice('luzzy:'.length)
+                        : provider.id;
+                providers.push({
+                    id: syncId,
+                    name: provider.name,
+                    type: providerTypeOfUrl(provider.apiUrl),
+                    baseUrl: provider.apiUrl,
+                    apiKey,
+                    models: [...modelIds],
+                });
+                pendingProviderKeys.set(normalizeApiProviderUrl(provider.apiUrl), {
+                    until: Date.now() + PROVIDER_KEY_PUSH_WINDOW_MS,
+                });
+            });
+            if (settings.customApiUrl) {
+                const customKey = settings.apiKey || settings.apiProviderKeys?.custom || '';
+                providers.push({
+                    id: 'rp-hub-custom',
+                    name: 'LuzzyRP 自定义',
+                    type: providerTypeOfUrl(settings.customApiUrl),
+                    baseUrl: settings.customApiUrl,
+                    apiKey: customKey,
+                    models: [
+                        settings.model,
+                        settings.qualityModel,
+                        settings.balancedModel,
+                        settings.fastModel,
+                    ].filter(Boolean),
+                });
+                pendingProviderKeys.set(normalizeApiProviderUrl(settings.customApiUrl), {
+                    until: Date.now() + PROVIDER_KEY_PUSH_WINDOW_MS,
+                });
+            }
+            const deleted = [];
+            if (lastCustomApiUrl && !settings.customApiUrl) {
+                deleted.push('rp-hub-custom');
+            }
+            lastCustomApiUrl = settings.customApiUrl || '';
+            return { providers, deleted };
+        };
+        const scheduleProviderSyncPush = () => {
+            if (!providerSyncReady) return;
+            if (providerSyncPushTimer) clearTimeout(providerSyncPushTimer);
+            providerSyncPushTimer = setTimeout(() => {
+                providerSyncPushTimer = null;
+                const bridge = window.LuzzyProviderSyncNative;
+                if (!bridge || typeof bridge.writeProviders !== 'function') return;
+                try {
+                    const result = JSON.parse(
+                        bridge.writeProviders(JSON.stringify(buildProviderSyncPatch())) || '{}'
+                    );
+                    if (result?.ok) staleModelProviderId = '';
+                } catch (error) {
+                    console.warn('Provider sync write failed:', error);
+                }
+            }, 800);
+        };
+        refreshSyncedProviders();
+        setInterval(refreshSyncedProviders, 2500);
+        watch(
+            () => [settings.apiProviderKeys, settings.customApiUrl, settings.apiProviderId],
+            scheduleProviderSyncPush,
+            { deep: true }
+        );
 
         const syncSettingsToGenerator = () => {
             const iframe = document.querySelector('iframe[src*="character"]');
@@ -2320,10 +2562,12 @@ const app = createApp({
             char?.recentGenerationTimes
         ]), () => {
             if (_initComplete && !suspendCharacterAutoSave) debouncedCharacterSave();
+            window.RPHubMigrationSnapshot?.schedule();
         });
         watch([settings, presets, regexScripts, globalRegexScripts, worldInfo, globalWorldInfo, globalUiTemplates, activeTools, user, recentGenerationTimes], () => {
             if (!_initComplete) return;
             debouncedSave();
+            window.RPHubMigrationSnapshot?.schedule();
         }, { deep: true });
 
         // Watch chat history length only so large histories do not get traversed on load.
@@ -2331,6 +2575,7 @@ const app = createApp({
         watch(() => chatHistory.value.length, () => {
             if (_isApplyingCharacterScopedData) return;
             scheduleChatHistorySave();
+            window.RPHubMigrationSnapshot?.schedule();
         });
 
         // --- Computed ---
@@ -3418,7 +3663,18 @@ const app = createApp({
                 if (isManual) showToast('正在获取模型列表...', 'info');
                 const url = buildApiEndpoint(settings.apiUrl, 'models');
                 const data = await requestJson({ url, apiKey });
-                availableModels.value = data.data || [];
+                const fetched = Array.isArray(data.data) ? data.data : [];
+                const synced = (syncedProviderModels.get(settings.apiProviderId) || [])
+                    .map(model => String(model?.modelId || '').trim())
+                    .filter(Boolean);
+                const merged = [...fetched];
+                synced.forEach(id => {
+                    if (!merged.some(model => model?.id === id)) {
+                        merged.push({ id, name: id });
+                    }
+                });
+                availableModels.value = merged;
+                scheduleProviderSyncPush();
                 if (isManual) showToast(`成功获取 ${availableModels.value.length} 个模型`, 'success');
             } catch (error) {
                 console.error(error);
@@ -6513,9 +6769,9 @@ const app = createApp({
             });
         };
 
-        const downloadJsonFile = (data, fileName) => {
+        const downloadJsonFile = async (data, fileName) => {
             const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
-            cardUtils.downloadBlob(blob, fileName);
+            return cardUtils.downloadBlob(blob, fileName);
         };
 
         const readJsonFileInput = (event, handleData, handleError) => {
@@ -6840,6 +7096,69 @@ const app = createApp({
             name: char.name,
             content: char.first_mes
         }] : [];
+
+        const snapshotProvider = async () => {
+            const branchesByCharacter = new Map();
+            for (const character of characters.value) {
+                if (!character?.uuid) continue;
+                const state = await readStoryBranchesForCharacter(character);
+                branchesByCharacter.set(character.uuid, state.branches);
+            }
+            const snapshotCharacters = await Promise.all(characters.value.map(async character => {
+                const char = character || {};
+                const branches = branchesByCharacter.get(char.uuid) || [];
+                return {
+                    uuid: char.uuid,
+                    sourceId: char.uuid,
+                    name: char.name,
+                    description: char.description,
+                    personality: char.personality,
+                    firstMessage: char.first_mes,
+                    creatorNotes: char.creator_notes,
+                    avatar: char.avatar,
+                    createdAt: char.createdAt,
+                    worldInfo: char.worldInfo,
+                    chats: await Promise.all(branches.map(async branch => {
+                        const scopeId = getStoryBranchScopeId(char.uuid, branch.id);
+                        const isActive = scopeId === getCurrentStoryBranchScopeId();
+                        const [messages, memories] = isActive
+                            ? [chatHistory.value, classicMemories.value]
+                            : await Promise.all([
+                                loadStoredChatHistory(char, null, scopeId),
+                                getScopedStoredValue('classic_memories', scopeId),
+                            ]);
+                        return {
+                            branchId: branch.id,
+                            name: branch.name,
+                            parentId: branch.parentId,
+                            createdAt: branch.createdAt,
+                            messages: cloneForStorage(messages || []),
+                            memories: cloneForStorage(numberClassicMemories(prepareClassicMemoriesForRuntime(memories))),
+                        };
+                    })),
+                };
+            }));
+            return {
+                characters: snapshotCharacters,
+                user,
+                settings,
+                memorySettings,
+                providers: [
+                    ...apiProviderOptions.map(({ id, name, apiUrl, icon }) => ({
+                        id, name, apiUrl, icon,
+                        apiKey: settings.apiProviderKeys?.[id] || '',
+                    })),
+                    {
+                        id: 'custom',
+                        name: '自定义',
+                        apiUrl: settings.customApiUrl || '',
+                        icon: '',
+                        apiKey: settings.apiProviderKeys?.custom || '',
+                    },
+                ],
+                globalWorldInfo: worldInfo.value,
+            };
+        };
 
         const getStoredChatHistoryWithRetry = async (id) => {
             for (let attempt = 1; attempt <= 3; attempt++) {
@@ -7493,6 +7812,142 @@ const app = createApp({
             return char;
         };
 
+        const importLuzzyRiSnapshot = async () => {
+            const bridge = window.LuzzyRiSnapshotNative;
+            if (!bridge || typeof bridge.readSnapshot !== 'function') {
+                showToast('未检测到 LuzzyRi 应用', 'warning');
+                return null;
+            }
+            const raw = bridge.readSnapshot();
+            if (!raw) {
+                showToast('没有读到 LuzzyRi 的数据，请确认 LuzzyRi 已安装并打开过一次', 'warning');
+                return null;
+            }
+            const result = await window.RPHubLuzzyRiImport.importSnapshot(raw, {
+                getScopedStoredValue,
+                setScopedStoredValue,
+                importProviders: async (providers) => {
+                    let added = 0;
+                    for (const provider of providers || []) {
+                        const apiUrl = String(provider?.apiUrl || '').trim();
+                        if (!apiUrl) continue;
+                        const name = String(provider?.name || '').trim() || 'LuzzyRi';
+                        const apiKey = String(provider?.apiKey || '');
+                        const matched = [...apiProviderOptions, ...customApiProviderOptions]
+                            .find(item => item.apiUrl && normalizeApiProviderUrl(item.apiUrl) === normalizeApiProviderUrl(apiUrl));
+                        if (matched) {
+                            if (!settings.apiProviderKeys[matched.id] && apiKey) {
+                                settings.apiProviderKeys[matched.id] = apiKey;
+                                added += 1;
+                            }
+                            continue;
+                        }
+                        settings.customApiUrl = apiUrl;
+                        if (!settings.apiProviderKeys.custom && apiKey) {
+                            settings.apiProviderKeys.custom = apiKey;
+                            added += 1;
+                        }
+                        break;
+                    }
+                    return added;
+                },
+                importCharacter: async (payload) => {
+                    const existingIndex = payload.existingUuid
+                        ? characters.value.findIndex(item => item.uuid === payload.existingUuid)
+                        : -1;
+                    const rawCard = {
+                        data: {
+                            name: payload.name,
+                            description: payload.description,
+                            personality: payload.personality,
+                            first_mes: payload.firstMessage,
+                            creator_notes: payload.creatorNotes,
+                            character_book: payload.worldInfo.length
+                                ? { entries: payload.worldInfo }
+                                : undefined
+                        }
+                    };
+                    const char = existingIndex >= 0
+                        ? await (async () => {
+                            const imported = cardUtils.parseImportedCharacterCard(rawCard);
+                            const target = characters.value[existingIndex];
+                            target.name = imported.name;
+                            target.description = imported.description;
+                            target.personality = imported.personality;
+                            target.first_mes = imported.first_mes;
+                            target.creator_notes = imported.creator_notes;
+                            target.worldInfo = imported.worldInfoEntries
+                                .map(entry => normalizeWorldInfoEntry({ ...entry, scope: 'character' }))
+                                .filter(entry => entry.scope !== 'global');
+                            if (payload.avatar) target.avatar = payload.avatar;
+                            await saveCharactersNow();
+                            return target;
+                        })()
+                        : await importCharacterData(rawCard, payload.avatar || null, {
+                            askImageGeneration: false,
+                            activate: false
+                        });
+                    if (!char) return null;
+                    const branches = payload.chats.map((chat, index) => {
+                        const branchId = index === 0 ? STORY_BRANCH_MAIN_ID : chat.branchId;
+                        return {
+                            id: branchId,
+                            name: chat.name,
+                            parentId: index === 0 ? null : (chat.parentId || STORY_BRANCH_MAIN_ID),
+                            createdAt: chat.createdAt,
+                            messages: chat.messages,
+                            memories: chat.memories
+                        };
+                    });
+                    for (const branch of branches) {
+                        const scopeId = getStoryBranchScopeId(char.uuid, branch.id);
+                        const existingChat = payload.existingUuid
+                            ? await getScopedStoredValue('chat', scopeId)
+                            : null;
+                        if (!Array.isArray(existingChat) || existingChat.length === 0) {
+                            await setScopedStoredValue('chat', scopeId, branch.messages, { clone: false });
+                        }
+                        const existingMemories = payload.existingUuid
+                            ? await getScopedStoredValue('classic_memories', scopeId)
+                            : null;
+                        if (branch.memories.length &&
+                            (!Array.isArray(existingMemories) || existingMemories.length === 0)
+                        ) {
+                            await setScopedStoredValue('classic_memories', scopeId, branch.memories, { clone: false });
+                        }
+                    }
+                    if (branches.length) {
+                        await saveStoryBranchesForCharacter(char, {
+                            activeBranchId: STORY_BRANCH_MAIN_ID,
+                            branches: branches.map(({ messages, memories, ...branch }) => branch)
+                        });
+                    }
+                    return char;
+                }
+            });
+            if (!result) return null;
+            const snapshot = window.RPHubLuzzyRiImport.parseSnapshot(raw);
+            if (snapshot?.user) {
+                const userName = String(snapshot.user.name || '').trim();
+                const userDescription = String(snapshot.user.description || '').trim();
+                const userPreferences = String(snapshot.user.preferences || '').trim();
+                user.name = userName || user.name;
+                user.description = userDescription || user.description;
+                user.preferences = userPreferences || user.preferences;
+                if (snapshot.user.avatar) user.avatar = String(snapshot.user.avatar);
+                if (snapshot.user.person === 'second' || snapshot.user.person === 'third') {
+                    applyPersonPresetSelection(snapshot.user.person);
+                }
+                await setStoredValue('user', user);
+            }
+            await saveCharactersNow();
+            showToast(
+                `已从 LuzzyRi 导入 ${result.characters} 个角色、${result.chats} 个分支、${result.memories} 条记忆、${result.providers} 个供应商密钥`,
+                'success'
+            );
+            return result;
+        };
+
         const importCharacter = (event) => {
             const file = event.target.files[0];
             if (!file) return;
@@ -7651,15 +8106,15 @@ const app = createApp({
             regexScriptMapper: (script) => toRegexExportEntry({ ...script, scope: 'character' }, 'character')
         });
 
-        const exportCharacterJson = (index) => {
+        const exportCharacterJson = async (index) => {
             const char = characters.value[index];
             if (!char) return;
 
             try {
                 const v2Data = buildCharacterExportData(char);
                 const blob = new Blob([JSON.stringify(v2Data, null, 2)], { type: 'application/json' });
-                cardUtils.downloadBlob(blob, (char.name || 'character') + '.json');
-                showToast('角色卡 JSON 导出成功', 'success');
+                const result = await cardUtils.downloadBlob(blob, (char.name || 'character') + '.json');
+                showToast(`角色卡 JSON 已保存到 ${result.path || result.displayName}`, 'success');
             } catch (e) {
                 console.error('JSON export error:', e);
                 showToast('JSON 导出失败: ' + e.message, 'error');
@@ -7725,8 +8180,8 @@ const app = createApp({
                 };
                 const chatLines = [manifest, ...branchChats].map(record => JSON.stringify(record)).join('\n');
                 const chatBlob = new Blob([chatLines], { type: 'application/x-ndjson;charset=utf-8' });
-                cardUtils.downloadBlob(chatBlob, (char.name || 'character') + '_全部分支_chat.jsonl');
-                showToast(`已导出 ${branches.length} 个分支，共 ${totalMessages} 条聊天记录`, 'success');
+                const result = await cardUtils.downloadBlob(chatBlob, (char.name || 'character') + '_全部分支_chat.jsonl');
+                showToast(`已保存 ${branches.length} 个分支、共 ${totalMessages} 条聊天记录到 ${result.path || result.displayName}`, 'success');
             } catch (chatExpError) {
                 console.error('Chat export error:', chatExpError);
                 showToast('聊天记录导出失败: ' + chatExpError.message, 'error');
@@ -7745,8 +8200,8 @@ const app = createApp({
                     'chara',
                     cardUtils.encodeBase64Utf8(JSON.stringify(v2Data))
                 );
-                cardUtils.downloadBlob(new Blob([finalPng], { type: 'image/png' }), (char.name || 'character') + '.png');
-                showToast('角色卡 PNG 导出成功', 'success');
+                const result = await cardUtils.downloadBlob(new Blob([finalPng], { type: 'image/png' }), (char.name || 'character') + '.png');
+                showToast(`角色卡 PNG 已保存到 ${result.path || result.displayName}`, 'success');
             } catch (e) {
                 console.error('PNG export error:', e);
                 showToast('PNG 导出失败: ' + e.message, 'error');
@@ -8004,6 +8459,9 @@ const app = createApp({
                 // Fallback to first character if no last active
                 selectCharacter(0);
             }
+
+            window.RPHubMigrationSnapshot?.register(snapshotProvider);
+            window.RPHubMigrationSnapshot?.schedule();
 
             fetchModels();
 
@@ -8327,6 +8785,7 @@ const app = createApp({
             currentUiTemplates, activeUiTemplates, uiTemplateUpdateStatus, createUiTemplate, editUiTemplate, saveUiTemplate, deleteUiTemplate, importUiTemplates, updateUiTemplatesFromChat, renderEditingUiTemplatePreview, handleUiTemplateClick,
             isBatchDeleteMode, isNavigationOpen, selectedCharacterIndices, toggleBatchDeleteMode, toggleCharacterSelection, batchDeleteCharacters,
             handleAvatarUpload, importCharacter,
+            importLuzzyRiSnapshot,
             createPreset, editPreset, savePreset, deletePreset,
             renderMarkdown, messageUsesWideLayout, parseCot, closeCharacterEditor: () => showCharacterEditor.value = false,
             openExportModal: (type) => {
@@ -8358,7 +8817,7 @@ const app = createApp({
             deselectAllExportItems: () => {
                 selectedExportIndices.value.clear();
             },
-            confirmExport: () => {
+            confirmExport: async () => {
                 const indices = Array.from(selectedExportIndices.value).sort((a, b) => a - b);
                 const items = indices.map(i => exportItems.value[i]);
 
@@ -8385,10 +8844,14 @@ const app = createApp({
                     };
                 }
 
-                downloadJsonFile(dataToExport, fileName);
-
-                showExportModal.value = false;
-                showToast(`成功导出 ${items.length} 个项目`, 'success');
+                try {
+                    const result = await downloadJsonFile(dataToExport, fileName);
+                    showExportModal.value = false;
+                    showToast(`已导出 ${items.length} 个项目到 ${result.path || result.displayName}`, 'success');
+                } catch (exportError) {
+                    console.error('JSON export error:', exportError);
+                    showToast('导出失败: ' + exportError.message, 'error');
+                }
             },
 
             importPresets: (event) => readJsonFileInput(event, data => {

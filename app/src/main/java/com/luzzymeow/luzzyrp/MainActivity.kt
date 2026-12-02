@@ -14,7 +14,11 @@ import androidx.core.view.WindowInsetsCompat
 import com.luzzymeow.luzzyrp.util.AssetExtractor
 import com.luzzymeow.luzzyrp.web.AnysearchBridge
 import com.luzzymeow.luzzyrp.web.DownloadHandler
+import com.luzzymeow.luzzyrp.web.ExportBridge
 import com.luzzymeow.luzzyrp.web.FileChooserHandler
+import com.luzzymeow.luzzyrp.web.LuzzyRiSnapshotBridge
+import com.luzzymeow.luzzyrp.web.MigrationSnapshotBridge
+import com.luzzymeow.luzzyrp.web.ProviderSyncBridge
 import com.luzzymeow.luzzyrp.web.WebViewSetup
 import java.io.File
 
@@ -40,6 +44,10 @@ class MainActivity : ComponentActivity() {
         }
 
         webView.addJavascriptInterface(AnysearchBridge(webView), "LuzzyAnysearchNative")
+        webView.addJavascriptInterface(ExportBridge(this), "LuzzyExportNative")
+        webView.addJavascriptInterface(MigrationSnapshotBridge(this), "LuzzyMigrationNative")
+        webView.addJavascriptInterface(LuzzyRiSnapshotBridge(this), "LuzzyRiSnapshotNative")
+        webView.addJavascriptInterface(ProviderSyncBridge(this), "LuzzyProviderSyncNative")
         webView.webViewClient = WebViewClient()
         DownloadHandler.attach(webView)
         webView.webChromeClient = fileChooserHandler.webChromeClient()

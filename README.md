@@ -16,16 +16,16 @@
 </div>
 
 > [!IMPORTANT]
-> 本仓库从 `v2.0.7.2` 起只维护 **单 `main` 分支**。RP-Hub 位于仓库根目录，LuzzyRi 位于 `rikkahub/` 子目录；不再创建长期平行的 `rp-hub` / `rikkahub` 远程分支。
+> 本仓库从 `v2.0.6.7` 起只维护 **单 `main` 分支**。RP-Hub 位于仓库根目录，LuzzyRi 位于 `rikkahub/` 子目录；不再创建长期平行的 `rp-hub` / `rikkahub` 远程分支。
 
 ## 下载
 
-最新统一下载页：[**GitHub Releases · v2.0.7.2**](https://github.com/LuzzyMeow/LuzzyRP/releases/tag/v2.0.7.2)
+最新统一下载页：[**GitHub Releases · v2.0.6.7**](https://github.com/LuzzyMeow/LuzzyRP/releases/tag/v2.0.6.7)
 
 | 应用 | 版本 | 安装包 | 说明 |
 | --- | --- | --- | --- |
-| **LuzzyRP** | `2.0.7.2 / 29` | [`LuzzyRP-2.0.7.2-debug.apk`](https://github.com/LuzzyMeow/LuzzyRP/releases/download/v2.0.7.2/LuzzyRP-2.0.7.2-debug.apk) | RP-Hub WebView 壳，应用名 `LuzzyRP` |
-| **LuzzyRi** | `1.0.38 / 39` | [`LuzzyRi-1.0.38-debug.apk`](https://github.com/LuzzyMeow/LuzzyRP/releases/download/v2.0.7.2/LuzzyRi-1.0.38-debug.apk) | RikkaHub 二创版，应用名 `LuzzyRi` |
+| **LuzzyRP** | `2.0.6.7 / 30` | [`LuzzyRP-2.0.6.7-debug.apk`](https://github.com/LuzzyMeow/LuzzyRP/releases/download/v2.0.6.7/LuzzyRP-2.0.6.7-debug.apk) | RP-Hub WebView 壳，应用名 `LuzzyRP` |
+| **LuzzyRi** | `1.0.38 / 39` | [`LuzzyRi-1.0.38-debug.apk`](https://github.com/LuzzyMeow/LuzzyRP/releases/download/v2.0.6.7/LuzzyRi-1.0.38-debug.apk) | RikkaHub 二创版，应用名 `LuzzyRi` |
 
 两个包都是 **debug APK**，可以并存安装；覆盖安装请使用 `adb install -r` 以保留应用数据。
 
@@ -114,9 +114,9 @@ rikkahub/app/build/outputs/apk/github/debug/app-github-universal-debug.apk
 
 ## 版本号
 
-- **LuzzyRP**：`<上游前三段>.<自有第四段>`。前三位始终与同步的 RP-Hub 上游一致，只有第四位由我们递增；当前上游 `2.0.7`，本项目 `2.0.7.2`。
+- **LuzzyRP**：`<上游前三段>.<自有第四段>`。前三位始终与同步的 RP-Hub 上游一致，只有第四位由我们递增；当前上游 `2.0.6`，本项目 `2.0.6.7`。
 - **LuzzyRi**：独立版本线，从 `1.0.0` 开始，当前 `1.0.38`。
-- 每次交付递增 `versionCode` 和 versionName 最后一段；Release 标签使用 LuzzyRP 版本号（如 `v2.0.7.2`）。
+- 每次交付递增 `versionCode` 和 versionName 最后一段；Release 标签使用 LuzzyRP 版本号（如 `v2.0.6.7`）。
 
 ## 设计原则
 

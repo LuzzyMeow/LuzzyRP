@@ -1,15 +1,15 @@
 # RP-Hub 开发补充说明
 
-> 本文件是从旧 `rp-hub` 分支迁移的详细技术补充。仓库唯一分支规则以根 `AGENTS.md` 为准；当前 RP-Hub `2.0.7.2 / 29` 位于仓库根目录。
+> 本文件是从旧 `rp-hub` 分支迁移的详细技术补充。仓库唯一分支规则以根 `AGENTS.md` 为准；当前 RP-Hub `2.0.6.7 / 30` 位于仓库根目录。
 
 ## 分支与版本
 
 仓库永远只有一个长期分支 `main`，两个应用在同一个提交里维护，都**只发布 debug APK**，不执行 `assembleRelease` 或任何 release/AAB 发布。
 
-- 仓库根目录：RP-Hub `2.0.7.2 / 29` WebView 壳，applicationId `com.luzzymeow.luzzyrp`。
+- 仓库根目录：RP-Hub `2.0.6.7 / 30` WebView 壳，applicationId `com.luzzymeow.luzzyrp`。
 - `rikkahub/` 子目录：基于 RikkaHub `c08d720` 的 LuzzyRi 二创版，applicationId `com.luzzymeow.luzzyrp.rikkahub`，versionName `1.0.38`，versionCode `39`。
 
-版本号规则：LuzzyRP 的 versionName 前三位与上游 RP-Hub 保持一致，只有第四位由我们递增（上游 `2.0.7` 对应本项目 `2.0.7.2`）；LuzzyRi 使用独立的 `1.0.x` 版本线，从 `1.0.0` 开始。
+版本号规则：LuzzyRP 的 versionName 前三位与上游 RP-Hub 保持一致，只有第四位由我们递增（上游 `2.0.6`，最近内部构建 `2.0.6.6`，本次对外发布 `2.0.6.7`）；LuzzyRi 使用独立的 `1.0.x` 版本线，从 `1.0.0` 开始。
 
 根目录 `documents/` 保存 LuzzyRi 上游参考与角色卡测试资料：
 
@@ -22,7 +22,7 @@ LuzzyRP 是 RP-Hub 的 Android WebView 封装。Kotlin 壳负责启动 WebView�
 
 - applicationId: com.luzzymeow.luzzyrp
 - versionCode: 29
-- versionName: 2.0.7.2
+- versionName: 2.0.6.7
 - compileSdk / targetSdk: 37
 - minSdk: 26
 - Kotlin，AGP 9.2.1，Gradle 9.4.1，JDK 21
@@ -31,7 +31,7 @@ LuzzyRP 是 RP-Hub 的 Android WebView 封装。Kotlin 壳负责启动 WebView�
 
 - app/src/main/java/com/luzzymeow/luzzyrp/MainActivity.kt：单 Activity 宿主；创建 WebView、绑定下载与文件选择、处理返回键和系统栏 insets。
 - app/src/main/java/com/luzzymeow/luzzyrp/util/AssetExtractor.kt：把 assets/rphub 解压到应用私有目录，使用 BuildConfig.ASSET_SIGNATURE 判断是否需要重新解压。
-- app/src/main/java/com/luzzymeow/luzzyrp/web/WebViewSetup.kt：WebView 设置（JavaScript、DOM Storage、本地文件访问、UA 后缀 LuzzyRP/2.0.6.6）。
+- app/src/main/java/com/luzzymeow/luzzyrp/web/WebViewSetup.kt：WebView 设置（JavaScript、DOM Storage、本地文件访问、UA 后缀 LuzzyRP/2.0.6.7）。
 - app/src/main/java/com/luzzymeow/luzzyrp/web/DownloadHandler.kt：下载处理。
 - app/src/main/java/com/luzzymeow/luzzyrp/web/FileChooserHandler.kt：文件选择器与 JS console 转发（Logcat tag: JSConsole）。
 - app/src/main/java/com/luzzymeow/luzzyrp/web/AnysearchBridge.kt：Anysearch 受限原生桥，只允许搜索与网页提取。
@@ -103,7 +103,7 @@ PowerShell：
 
 - app/src/main/assets/rphub 视为上游原始树；仅 vendor/ 下保留 marked、DOMPurify、Sortable 三个本地运行时库，避免设备无法访问 jsDelivr。升级上游时整棵目录替换为官方 release 的最新版本，再补回 vendor/ 与 assets/fonts/，不要恢复已删除的 assets/ext、旧 LuzzyBridge 或旧工具脚本。`AnysearchBridge` 与 `ExportBridge` 是仅允许保留的两个受限原生 JS 桥。
 - RP-Hub 的导出在浏览器走 `blob:` URL，WebView 的 DownloadListener 无法消费。`core-utils.js` 的 `downloadBlob` 必须先走 `LuzzyExportNative.saveBase64`，保存成功后再提示成功；不要退回“只显示成功但没有实际文件”的行为。Android 10+ 写入 MediaStore Downloads/LuzzyRP；API 26–28 优先公共 Downloads/LuzzyRP，无权限时写应用外部 Downloads/LuzzyRP 并在结果中返回路径。
-- 升级 upstream 后同步修改 app/build.gradle.kts 的 versionCode/versionName、WebViewSetup.kt 的 UA 后缀（当前 `LuzzyRP/2.0.7.1`），并重新构建 debug。
+- 升级 upstream 后同步修改 app/build.gradle.kts 的 versionCode/versionName、WebViewSetup.kt 的 UA 后缀（当前 `LuzzyRP/2.0.6.7`），并重新构建 debug。
 - 快照只读取 RP-Hub 已持久化的角色卡、分支聊天、逐轮记忆、世界书与供应商；不要为了“实时”去解析 WebView 的 IndexedDB，也不要让快照桥接受任意路径。
 - 工具调用策略的“强制”由两处共同实现，改动时不要只改其中一处：`api-utils.js` 在首轮请求体写入 `tool_choice: 'required'`（`requireTool`），`built-in-content.js` 的 `buildActiveToolSystemPrompt` 与最新用户消息尾注 `reminders.force` 负责提示模型先调用工具。续写轮 `activeToolDepth > 0` 会恢复 `auto`，避免死循环。
 - 默认字体是阿里巴巴普惠体 3.0：`assets/css/theme.css` 用 `@font-face` 加载 `assets/fonts/AlibabaPuHuiTi-3-{55,65,85}-*.woff2`，`--font-sans` 首选该字体，`body` 使用 `--font-sans`。不要删掉字体文件或把 `--font-sans` 改回系统字体；novel 阅读页的 `--font-main: 'Noto Serif SC'` 是刻意的正文衬线排版，不属于默认 UI 字体。
@@ -116,7 +116,7 @@ PowerShell：
 ## 验证清单
 
 1. 构建成功且退出码为 0。
-2. 检查 APK 元数据：包名 com.luzzymeow.luzzyrp.debug，versionName 2.0.7.1-debug，compileSdk 37，minSdk 26，targetSdk 37。
+2. 检查 APK 元数据：包名 com.luzzymeow.luzzyrp.debug，versionName 2.0.6.7-debug，compileSdk 37，minSdk 26，targetSdk 37。
 3. 在用户同意安装测试且已授权手机在线时：adb install -r app/build/outputs/apk/debug/app-debug.apk，启动后确认 WebView 能加载首页、返回键和文件选择可用。
 4. 检查 app/src/main/assets/rphub 的 26 个上游文件与上游 release 逐文件一致（vendor/ 下 3 个本地运行时库除外，升级场景）。
 5. 导出验证：角色卡 JSON/PNG/聊天记录导出后，Downloads/LuzzyRP 下必须出现实际文件；未连接设备时标记 `NOT_RUN`，不要只凭 toast 判断成功。
@@ -126,17 +126,18 @@ PowerShell：
 
 ## 构建与验证记录（2026-11-30 — 2026-12-01）
 
+> 下列 `2.0.7.x` 是 2026-12-02 之前使用的内部编号，未对外发布。按“前三段跟随上游 `2.0.6`”的规则，对外版本统一为 `2.0.6.7 / 30`。
+
 - `2.0.7.0 / 27` 构建成功。源码新增：读取签名变化时全量回写预设供应商；LuzzyRi 清空 Key 的反向传播（8 秒推送保护窗口）；LuzzyRi 不存在时 `readProviders` 返回空字符串并跳过同步；移除 `luzzy:` 供应商时清理本地 Key 与选中状态。
-- `2.0.7.2 / 29` 构建成功；用于与 LuzzyRi `1.0.38 / 39` 一起发布。
+- `2.0.6.7 / 30` 构建成功；用于与 LuzzyRi `1.0.38 / 39` 一起发布。
 - `2.0.7.1 / 28` 真机验证供应商新增/删除双向同步：LuzzyRi 新增 OpenAI 供应商 `SyncProbe` 后，RP-Hub 列表出现该项；LuzzyRi 删除后，RP-Hub 轮询同步移除，两端均无残留。
 - `node --check app/src/main/assets/rphub/assets/js/app.js` 通过。
 - `2.0.7.1 / 28` 真机验证单端降级：在 RP-Hub 供应商菜单已打开时临时禁用 LuzzyRi，6 秒后列表仍保留 STA1N API、DeepSeek、OpenRouter、SiliconFlow 与自定义入口；随后已立即恢复 LuzzyRi。供应商增删同样已完成双向真机验证。
 
-## Release v2.0.7.2
+## Release v2.0.6.7
 
-- GitHub Release：`https://github.com/LuzzyMeow/LuzzyRP/releases/tag/v2.0.7.2`
-- 同时发布 `LuzzyRP-2.0.7.2-debug.apk` 与 `LuzzyRi-1.0.38-debug.apk`，均为 debug 包。
-- RP-Hub APK：20,802,386 bytes，SHA256 `9E6353076893B420A65BA242569783AC28D4A4078C890E83954437D6EACD75F0`。
+- GitHub Release：`https://github.com/LuzzyMeow/LuzzyRP/releases/tag/v2.0.6.7`
+- 同时发布 `LuzzyRP-2.0.6.7-debug.apk` 与 `LuzzyRi-1.0.38-debug.apk`，均为 debug 包。
 
 ## 设备验证记录（2026-11-30）
 

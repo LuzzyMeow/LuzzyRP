@@ -13,17 +13,17 @@ LuzzyRP **永远只保持单 `main` 仓库**，不再创建或保留远程 `rp-h
 
 | 子工程 | 目录 | 应用名 | applicationId | versionName / versionCode |
 | --- | --- | --- | --- | --- |
-| RP-Hub | `/` | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.7.2` / `29` |
+| RP-Hub | `/` | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.6.7` / `30` |
 | LuzzyRi | `/rikkahub/` | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.0.38` / `39` |
 
 两个应用都只发布 debug APK。不要执行 `assembleRelease`、`bundlePlayRelease` 或发布 AAB。
 
 ## 版本号规则
 
-- LuzzyRP 的 versionName 固定为 `<上游 RP-Hub 前三段>.<自有第四段>`：前三位必须与当前同步的上游基线一致，只有第四位由我们递增。例如上游为 `2.0.7` 时，我们的版本是 `2.0.7.2`。
+- LuzzyRP 的 versionName 固定为 `<上游 RP-Hub 前三段>.<自有第四段>`：前三位必须与当前同步的上游基线一致，只有第四位由我们递增。当前上游为 `2.0.6`；最近内部构建为 `2.0.6.6`，本次对外发布为 `2.0.6.7`。
 - LuzzyRi 是独立版本线，从 `1.0.0` 开始，不跟随 RikkaHub 上游版本；每次交付递增最后一段。
 - 两个应用的 versionCode 每次构建并交付时都递增，不跳号、不回退。
-- Release tag 使用 LuzzyRP 的 versionName，加 `v` 前缀（如 `v2.0.7.2`），并且必须指向该版本的发布提交；后续文档或仓库结构提交不能被重新打上旧版本 tag。
+- Release tag 使用 LuzzyRP 的 versionName，加 `v` 前缀（如 `v2.0.6.7`），并且必须指向该版本的发布提交；后续文档或仓库结构提交不能被重新打上旧版本 tag。
 
 ## 目录结构
 

@@ -55,7 +55,7 @@ class AnysearchBridge(private val webView: WebView) {
             connection.readTimeout = request.timeoutMs
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
-            connection.setRequestProperty("X-Anysearch-Client", "LuzzyRP/2.0.6.2")
+            connection.setRequestProperty("X-Anysearch-Client", "LuzzyRP/2.0.6.7")
             apiKey.trim()
                 .replace("\r", "")
                 .replace("\n", "")

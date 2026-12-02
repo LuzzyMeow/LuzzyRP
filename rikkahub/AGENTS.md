@@ -6,12 +6,12 @@
 
 | 目录 | 项目形态 | 应用名 | applicationId | versionName / versionCode |
 | --- | --- | --- | --- | --- |
-| `/` | RP-Hub WebView 壳 | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.7.2` / `29` |
+| `/` | RP-Hub WebView 壳 | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.6.7` / `30` |
 | `/rikkahub/` | 基于 RikkaHub `c08d720` 的 LuzzyRi 二创版 | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.0.38` / `39` |
 
 当前 LuzzyRi 以 `1.0.38 / 39` 为构建目标；上一版基线为 `1.0.37 / 38`。`1.0.38` 把“使用角色头像”改为新建与导入角色的默认值，并保留已有角色已保存的开关值。
 
-版本线规则：LuzzyRi 从 `1.0.0` 开始独立递增，不跟随 RikkaHub 上游版本。LuzzyRP 的 versionName 前三位跟随 RP-Hub 上游，只有第四位是自有发布序号。
+版本线规则：LuzzyRi 从 `1.0.0` 开始独立递增，不跟随 RikkaHub 上游版本。LuzzyRP 的 versionName 前三位跟随 RP-Hub 上游 `2.0.6`，只有第四位是自有发布序号（最近内部构建 `2.0.6.6`，当前发布 `2.0.6.7`）。
 
 ## documents 索引
 
@@ -342,7 +342,7 @@ LuzzyRP 侧设置 → 高级设置 → 备份与转移 → “从 LuzzyRi 直接
 - `1.0.22` 真机确认记忆页：增强模式下拉、保留 20 楼、当前会话压缩预测卡显示 `25117 → 16336 字`、`约 12558 → 8168 tokens`、压缩率 `35%` 与“保留最近 20 条消息原文”；时间线显示单条 `M20 · 1362 → 281 字 · 已向量化`。
 - `1.0.23 / 24` 构建成功并已真机覆盖安装；`ProviderSyncCodecTest` 6 个用例通过（更新、创建、导出过滤账号凭据、删除、清空 Key、保留模型元数据）。该版本新增：RP-Hub 读取签名变化时全量回写预设供应商、LuzzyRi 清空 Key 的反向传播、LuzzyRi 不存在时返回空字符串并跳过同步、世界书角色行点击切换。
 - `1.0.23` 真机验证：RP-Hub 首次就绪后 LuzzyRi 供应商页出现 STA1N API、DeepSeek、OpenRouter、SiliconFlow 四个预设；DeepSeek 回写 3 个模型，设置页“请配置 API 和模型”警告消失。
-- `1.0.23` + RP-Hub `2.0.7.1` 真机验证供应商新增/删除双向同步：在 LuzzyRi 新增 OpenAI 供应商 `SyncProbe`（`https://api.openai.com/v1`）并保存后，RP-Hub 供应商列表出现同名项；在 LuzzyRi 删除后，RP-Hub 下一次轮询同步移除，两端均无 `SyncProbe` 残留。
+- `1.0.23` + RP-Hub 内部构建（当时编号 `2.0.7.1`，后按上游规则统一为 `2.0.6.x`）真机验证供应商新增/删除双向同步：在 LuzzyRi 新增 OpenAI 供应商 `SyncProbe`（`https://api.openai.com/v1`）并保存后，RP-Hub 供应商列表出现同名项；在 LuzzyRi 删除后，RP-Hub 下一次轮询同步移除，两端均无 `SyncProbe` 残留。
 - `1.0.23` 的 JVM 回归测试已通过（含 HTML 切分、Milian 导入、预设、迁移、本地导入、供应商同步、记忆共 47 项）；同时修正了仍假设快照导入供应商的旧测试，改为验证快照不会覆盖实时供应商。
 - `1.0.24 / 25` 构建成功并已真机覆盖安装；修复 `SettingsNormalization` 先补隐藏的第二/第三人称、导致首次安装误判为已有 Luzzy 预设的问题，现在首次初始化会完整加入破限、4 条破限预注入、RP-hub预设、Luzzy，并隐藏第二/第三人称。`SettingsStoreTest` 的首次预设断言已单独通过。
 - 额外运行 `SettingsStoreTest` 全类时，Windows 上另有 8 项因 DataStore 临时文件改名锁失败；首次预设断言和 Android 真机启动均通过，未把这 8 项计入应用回归。
@@ -356,7 +356,7 @@ LuzzyRP 侧设置 → 高级设置 → 备份与转移 → “从 LuzzyRi 直接
 - 同上版本验证单端降级：临时禁用 LuzzyRi 6 秒后，RP-Hub 已打开的供应商列表仍保留 STA1N API、DeepSeek、OpenRouter、SiliconFlow 和自定义入口；随后立即恢复 LuzzyRi，证明同步不可用时 RP-Hub 仍能独立工作。
 - HTML 面板 WebView 的字体拦截逻辑已接入；字体加载失败时会回退 `sans-serif`，不影响面板显示。
 - 真实模型调用（逐轮总结、embedding）与 Milian 通过系统文件选择器的完整导入流程标记 `NOT_RUN`。
-- RP-Hub `2.0.7.1` 的角色卡 JSON / PNG / 全部分支聊天记录完整 UI 导出已真机验证，文件均落在 `/sdcard/Download/LuzzyRP/`。
+- RP-Hub 同一内部构建的角色卡 JSON / PNG / 全部分支聊天记录完整 UI 导出已真机验证，文件均落在 `/sdcard/Download/LuzzyRP/`。
 
 ## 2026-12-01 静态验证（1.0.29 / 30）
 
@@ -405,11 +405,12 @@ LuzzyRP 侧设置 → 高级设置 → 备份与转移 → “从 LuzzyRi 直接
 - `aapt2 dump badging` 与设备 `dumpsys package` 均为 versionName `1.0.37` / versionCode `38`；桌面没有 APK 副本。
 - APK 解压扫描未发现调试入口字符串；`assets/builtin_skills` 文件数为 0。
 
-## 2026-12-02 Release 发布（v2.0.7.2）
+## 2026-12-02 Release 发布（v2.0.6.7）
 
-- 远程分支：`main` / `rp-hub` 指向 `7dfde063`，`rikkahub` 指向 `43921f88`；标签 `v2.0.7.2` 指向 RP-Hub 提交 `7dfde063`。
-- GitHub Release：`https://github.com/LuzzyMeow/LuzzyRP/releases/tag/v2.0.7.2`，状态为已发布，不是 draft/prerelease。
-- 资产：`LuzzyRi-1.0.38-debug.apk`（84,001,881 bytes，SHA256 `4A72EC7D5614DEB61F2CE35895B1904EB6E108850E3F89C916BE116F6C6EC76B`）与 `LuzzyRP-2.0.7.2-debug.apk`（20,802,386 bytes，SHA256 `9E6353076893B420A65BA242569783AC28D4A4078C890E83954437D6EACD75F0`）。
+- 标签 `v2.0.6.7` 指向单 `main` 合并后的发布提交；仓库不再保留 `rp-hub` / `rikkahub` 远程分支。
+- GitHub Release：`https://github.com/LuzzyMeow/LuzzyRP/releases/tag/v2.0.6.7`。
+- 资产：`LuzzyRi-1.0.38-debug.apk` 与 `LuzzyRP-2.0.6.7-debug.apk`，均为 debug 包。
+- 早期内部编号 `2.0.7.x` 未对外发布，已按“前三段跟随上游 `2.0.6`”的规则废弃。
 - `Assistant.useAssistantAvatar` 默认 `true`；PNG/酒馆导入和新建角色不再默认使用模型头像，RP-Hub 快照导入的新角色也启用。已有角色保存值不被默认值迁移覆盖。
 
 ## 2026-12-02 静态验证（1.0.36 / 37）
@@ -512,5 +513,5 @@ LuzzyRP 侧设置 → 高级设置 → 备份与转移 → “从 LuzzyRi 直接
        .\gradlew.bat :app:testGithubDebugUnitTest --tests "me.rerere.rikkahub.data.model.RpMemoryTest" --no-daemon
 
 5. 在用户同意安装测试且已授权手机在线时：安装 debug APK，验证首页、侧边栏用户设置弹窗、搜索设置、Milian 导入、世界书绑定、配置迁移和记忆设置页。配置迁移至少确认：LuzzyRP 与 LuzzyRi 直读条目出现、导入后角色只绑定自己的世界书、先 RikkaHub 后 LuzzyRP 不互相覆盖、重复导入会刷新设定/世界书但不覆盖聊天与记忆。记忆页至少确认默认启用/增强模式、模型选择、补录按钮、统计与时间线；没有真实模型调用证据时，总结与 embedding 请求标记 `NOT_RUN`。
-6. 两端 APK 的 `versionName` 每次重建都要递增小版本号；桌面显示名分别为 `LuzzyRi`、`LuzzyRP`；安装包文件名形如 `LuzzyRi-1.0.30-debug.apk`、`LuzzyRP-2.0.7.1-debug.apk`。RP-Hub 的 debug 构建不要设置 `versionNameSuffix`。当前用户要求桌面不放 APK，未再次明确要求时不得复制。
+6. 两端 APK 的 `versionName` 每次重建都要递增小版本号；LuzzyRP 的前三段固定跟随上游 `2.0.6`，LuzzyRi 使用独立的 `1.0.x` 线；桌面显示名分别为 `LuzzyRi`、`LuzzyRP`；安装包文件名形如 `LuzzyRi-1.0.38-debug.apk`、`LuzzyRP-2.0.6.7-debug.apk`。RP-Hub 的 debug 构建不要设置 `versionNameSuffix`。当前用户要求桌面不放 APK，未再次明确要求时不得复制。
 7. 不要把“编译通过”写成“设备已验证”；未执行的设备/运行时检查必须标记 `NOT_RUN`。

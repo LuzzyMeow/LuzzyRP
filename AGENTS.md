@@ -404,6 +404,13 @@ LuzzyRP 侧设置 → 高级设置 → 备份与转移 → “从 LuzzyRi 直接
 - `aapt2 dump badging` 与设备 `dumpsys package` 均为 versionName `1.0.37` / versionCode `38`；桌面没有 APK 副本。
 - APK 解压扫描未发现调试入口字符串；`assets/builtin_skills` 文件数为 0。
 
+## 2026-12-02 Release 发布（v2.0.7.2）
+
+- 远程分支：`main` / `rp-hub` 指向 `7dfde063`，`rikkahub` 指向 `43921f88`；标签 `v2.0.7.2` 指向 RP-Hub 提交 `7dfde063`。
+- GitHub Release：`https://github.com/LuzzyMeow/LuzzyRP/releases/tag/v2.0.7.2`，状态为已发布，不是 draft/prerelease。
+- 资产：`LuzzyRi-1.0.38-debug.apk`（84,001,881 bytes，SHA256 `4A72EC7D5614DEB61F2CE35895B1904EB6E108850E3F89C916BE116F6C6EC76B`）与 `LuzzyRP-2.0.7.2-debug.apk`（20,802,386 bytes，SHA256 `9E6353076893B420A65BA242569783AC28D4A4078C890E83954437D6EACD75F0`）。
+- `Assistant.useAssistantAvatar` 默认 `true`；PNG/酒馆导入和新建角色不再默认使用模型头像，RP-Hub 快照导入的新角色也启用。已有角色保存值不被默认值迁移覆盖。
+
 ## 2026-12-02 静态验证（1.0.36 / 37）
 
 用户要求暂不进行 ADB 测试；本轮只做代码链路审查、JVM 测试和 APK 构建。授权手机没有被安装、拉起、截图或修改数据，VR 设备没有执行任何 ADB 命令。

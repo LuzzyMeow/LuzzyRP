@@ -78,7 +78,7 @@ import me.rerere.hugeicons.stroke.Share08
 import me.rerere.hugeicons.stroke.Stop
 import me.rerere.hugeicons.stroke.Translate
 import me.rerere.rikkahub.R
-import me.rerere.rikkahub.data.datastore.findModelById
+import me.rerere.rikkahub.data.datastore.getCurrentTranslationModel
 import me.rerere.rikkahub.ui.components.ai.ModelSelector
 import me.rerere.rikkahub.ui.components.ai.TranslationLanguages
 import me.rerere.rikkahub.ui.components.ai.translationLanguageName
@@ -108,7 +108,7 @@ fun TranslatorPage(vm: TranslatorVM = koinViewModel()) {
     val errorText = stringResource(R.string.translator_page_error)
 
     // settings.init 为 true 时设置还没加载完，这时不提示没选模型
-    val modelMissing = !settings.init && settings.providers.findModelById(settings.translateModeId) == null
+    val modelMissing = !settings.init && settings.getCurrentTranslationModel() == null
 
     LaunchedEffect(Unit) {
         vm.errorFlow.collect { error ->
@@ -127,7 +127,7 @@ fun TranslatorPage(vm: TranslatorVM = koinViewModel()) {
                 },
                 actions = {
                     ModelSelector(
-                        modelId = settings.translateModeId,
+                        modelId = settings.getCurrentTranslationModel()?.id,
                         onSelect = {
                             vm.updateSettings { latest -> latest.copy(translateModeId = it.id) }
                         },

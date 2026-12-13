@@ -27,4 +27,6 @@ data class MemoryConsolidationEntity(
     val conversationId: String,
     @ColumnInfo("consolidated_at")
     val consolidatedAt: Long,
+    @ColumnInfo("consolidated_message_id")
+    val consolidatedMessageId: String? = null,
 )

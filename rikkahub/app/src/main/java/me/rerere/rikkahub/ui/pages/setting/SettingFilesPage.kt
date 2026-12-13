@@ -189,11 +189,14 @@ fun SettingFilesPage(
                     }
                 },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                )
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor
+        containerColor = MaterialTheme.colorScheme.surface
     ) { innerPadding ->
         val layoutDirection = LocalLayoutDirection.current
         Column(
@@ -374,7 +377,7 @@ private fun FileItem(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(FileItemCorner),
-        color = CustomColors.listItemColors.containerColor,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column {
             Box(

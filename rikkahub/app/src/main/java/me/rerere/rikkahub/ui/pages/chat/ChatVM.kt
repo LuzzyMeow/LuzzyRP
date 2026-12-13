@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.net.toUri
@@ -11,10 +12,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.analytics.FirebaseAnalytics
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -30,6 +33,8 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.files.FilesManager
+import me.rerere.rikkahub.data.files.readChatDraft
+import me.rerere.rikkahub.data.files.writeChatDraft
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.Conversation
@@ -76,6 +81,7 @@ class ChatVM(
 
     // 聊天输入状态 - 保存在 ViewModel 中避免 TransactionTooLargeException
     val inputState = ChatInputState()
+    private var initialContentConsumed = false
 
     val voiceSession = VoiceSessionController(viewModelScope, context::getString) {
         chatService.enqueueVoiceMessage(_conversationId, it)
@@ -101,6 +107,8 @@ class ChatVM(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     init {
+        context.readChatDraft(_conversationId)?.let(inputState::setMessageText)
+        observeDraft()
         // 添加对话引用
         chatService.addConversationReference(_conversationId)
 
@@ -114,10 +122,37 @@ class ChatVM(
     }
 
     override fun onCleared() {
+        flushDraft()
         voiceSession.stop()
         super.onCleared()
         // 移除对话引用
         chatService.removeConversationReference(_conversationId)
+    }
+
+    fun consumeInitialContent(): Boolean {
+        if (initialContentConsumed) return false
+        initialContentConsumed = true
+        return inputState.isEmpty() && !inputState.isEditing()
+    }
+
+    fun flushDraft() {
+        if (!inputState.isEditing()) {
+            context.writeChatDraft(_conversationId, inputState.textContent.text.toString())
+        }
+    }
+
+    @OptIn(FlowPreview::class)
+    private fun observeDraft() = viewModelScope.launch {
+        launch {
+            chatService.conversationDeletedFlow.collect { id ->
+                if (id == _conversationId) inputState.clearInput()
+            }
+        }
+        snapshotFlow { inputState.isEditing() to inputState.textContent.text.toString() }
+            .debounce(300)
+            .collect { (editing, text) ->
+                if (!editing) context.writeChatDraft(_conversationId, text)
+            }
     }
 
     // 用户设置

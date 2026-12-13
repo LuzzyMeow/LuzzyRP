@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.datastore
 
 import me.rerere.ai.provider.Model
+import me.rerere.ai.provider.ModelType
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.asr.ASRProviderSetting
 import me.rerere.rikkahub.data.model.Assistant
@@ -9,6 +10,13 @@ import kotlin.uuid.Uuid
 
 /** 所有提供商都还没有添加模型，视为尚未完成配置。 */
 fun Settings.isNotConfigured() = providers.all { it.models.isEmpty() }
+
+/** 用户配置的第一个可用聊天模型：第一个启用提供商里的第一个聊天模型。 */
+val Settings.firstAvailableChatModel: Model?
+    get() = providers.asSequence()
+        .filter { it.enabled }
+        .flatMap { it.models.asSequence() }
+        .firstOrNull { it.type == ModelType.CHAT }
 
 /**
  * 按 ID 查找模型。
@@ -36,11 +44,33 @@ fun List<ProviderSetting>.findModelById(uuid: Uuid): Model? {
 /**
  * 当前助手的聊天模型，助手没有单独指定时用全局聊天模型。
  *
+ * 没选过模型或选中的模型已删除时，回退到第一个可用的聊天模型。
+ *
  * 已持久化的会话有自己的配置快照，应改用 [me.rerere.rikkahub.data.model.getChatModelOf]。
  */
 fun Settings.getCurrentChatModel(): Model? {
-    return findModelById(this.getCurrentAssistant().chatModelId ?: this.chatModelId)
+    return findModelById(this.getCurrentAssistant().chatModelId) ?: getGlobalChatModel()
 }
+
+/** 全局聊天模型；没选过或选中的模型已删除时用第一个可用的聊天模型。 */
+fun Settings.getGlobalChatModel(): Model? =
+    findModelById(chatModelId) ?: firstAvailableChatModel
+
+/** 快速模型；没单独选择或已失效时跟随主聊天模型。 */
+fun Settings.getCurrentFastModel(): Model? =
+    findModelById(fastModelId) ?: getGlobalChatModel()
+
+/** 翻译模型；没单独选择或已失效时跟随主聊天模型。 */
+fun Settings.getCurrentTranslationModel(): Model? =
+    findModelById(translateModeId) ?: getGlobalChatModel()
+
+/** OCR 模型；没单独选择或已失效时跟随主聊天模型。 */
+fun Settings.getCurrentOcrModel(): Model? =
+    findModelById(ocrModelId) ?: getGlobalChatModel()
+
+/** 设置页展示用的全局聊天模型 id：没选过时就是第一个可用模型。 */
+val Settings.resolvedChatModelId: Uuid?
+    get() = getGlobalChatModel()?.id
 
 /**
  * 当前选中的助手，选中的 ID 已不存在时回退到第一个助手。

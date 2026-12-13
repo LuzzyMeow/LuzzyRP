@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -90,7 +90,6 @@ import me.rerere.rikkahub.ui.components.ui.cardGroupItemShape
 import me.rerere.rikkahub.ui.components.ui.longPressReorder
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.theme.ChatFontProvider
-import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.theme.JetbrainsMono
 import me.rerere.rikkahub.utils.UiState
 import me.rerere.rikkahub.utils.insertAtCursor
@@ -125,11 +124,14 @@ fun AssistantPromptPage(id: String) {
                     BackButton()
                 },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) { innerPadding ->
         AssistantPromptContent(
             innerPadding = innerPadding,
@@ -162,10 +164,8 @@ private fun AssistantPromptContent(
     ) {
         CardGroup {
             formItem {
-                val systemPromptValue = rememberTextFieldState(
-                    initialText = assistant.systemPrompt,
-                )
-                LaunchedEffect(Unit) {
+                val systemPromptValue = remember(assistant.id) { TextFieldState(initialText = assistant.systemPrompt) }
+                LaunchedEffect(systemPromptValue) {
                     snapshotFlow { systemPromptValue.text }.collect {
                         onUpdate(
                             assistant.copy(
@@ -179,12 +179,14 @@ private fun AssistantPromptContent(
                     state = systemPromptValue,
                     label = stringResource(R.string.assistant_page_system_prompt),
                     minLines = 5,
-                    maxLines = 10
+                    maxLines = 10,
+                    enabled = !assistant.isBuiltIn,
                 )
 
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                if (!assistant.isBuiltIn) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                     Text(
                         text = stringResource(R.string.assistant_page_available_variables),
                         style = MaterialTheme.typography.labelMedium,
@@ -205,10 +207,12 @@ private fun AssistantPromptContent(
                             }
                         }
                     }
+                    }
                 }
             }
             switchItem(
                 checked = assistant.allowConversationSystemPrompt,
+                enabled = !assistant.isBuiltIn,
                 onCheckedChange = {
                     onUpdate(
                         assistant.copy(
@@ -515,7 +519,7 @@ private fun AssistantRegexCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
-        color = CustomColors.listItemColors.containerColor,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier

@@ -17,6 +17,8 @@ import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.data.ai.AIRequestInterceptor
 import me.rerere.rikkahub.data.ai.ConversationMetaGenerator
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
+import me.rerere.rikkahub.data.ai.MemoryConsolidationWorkerRouter
+import me.rerere.rikkahub.data.ai.MemoryConsolidator
 import me.rerere.rikkahub.data.ai.RpMemoryConsolidator
 import me.rerere.rikkahub.data.ai.RpMemoryManager
 import me.rerere.rikkahub.data.ai.RequestLoggingInterceptor
@@ -89,6 +91,14 @@ val dataSourceModule = module {
 
     single {
         get<AppDatabase>().memoryDao()
+    }
+
+    single {
+        get<AppDatabase>().memoryEmbeddingDao()
+    }
+
+    single {
+        get<AppDatabase>().memoryFactSourceDao()
     }
 
     single {
@@ -169,9 +179,28 @@ val dataSourceModule = module {
     }
 
     single {
+        MemoryConsolidator(
+            providerManager = get(),
+            usageRecorder = get(),
+            memoryRepository = get(),
+            conversationRepo = get(),
+            consolidationDao = get(),
+            settingsStore = get(),
+        )
+    }
+
+    single {
+        MemoryConsolidationWorkerRouter(
+            settingsStore = get(),
+            rpWorker = get(),
+            fileWorker = get(),
+        )
+    }
+
+    single {
         MemoryConsolidationScheduler(
             scope = get<AppScope>(),
-            worker = get<RpMemoryConsolidator>(),
+            worker = get<MemoryConsolidationWorkerRouter>(),
             keepAlive = memoryDreamKeepAlive(get<Context>()),
             isAppVisible = { ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) },
         )

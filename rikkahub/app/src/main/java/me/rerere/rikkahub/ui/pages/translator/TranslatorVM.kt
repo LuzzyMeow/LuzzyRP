@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.ai.TranslationHandler
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.getCurrentTranslationModel
 import me.rerere.rikkahub.data.db.entity.TranslationHistoryEntity
 import me.rerere.rikkahub.data.repository.TranslationHistoryRepository
 import java.util.Locale
@@ -122,12 +123,14 @@ class TranslatorVM(
 
                 val result = _translatedText.value
                 if (result.isNotBlank()) {
-                    historyRepository.add(
-                        sourceText = inputText,
-                        translatedText = result,
-                        targetLanguage = targetLanguage.toLanguageTag(),
-                        modelId = settings.translateModeId,
-                    )
+                    settings.getCurrentTranslationModel()?.id?.let { modelId ->
+                        historyRepository.add(
+                            sourceText = inputText,
+                            translatedText = result,
+                            targetLanguage = targetLanguage.toLanguageTag(),
+                            modelId = modelId,
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e

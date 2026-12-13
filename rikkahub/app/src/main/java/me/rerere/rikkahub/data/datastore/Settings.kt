@@ -20,6 +20,8 @@ import me.rerere.rikkahub.data.model.PromptInjection
 import me.rerere.rikkahub.data.model.QuickMessage
 import me.rerere.rikkahub.data.model.RpMemorySettings
 import me.rerere.rikkahub.data.model.Tag
+import me.rerere.rikkahub.data.model.UiScript
+import me.rerere.rikkahub.data.model.UiScriptSettings
 import me.rerere.rikkahub.data.sync.s3.S3Config
 import me.rerere.rikkahub.ui.theme.CustomTheme
 import me.rerere.rikkahub.ui.theme.PresetThemes
@@ -32,7 +34,7 @@ import kotlin.uuid.Uuid
 data class Settings(
     @Transient
     val init: Boolean = false,
-    val dynamicColor: Boolean = true,
+    val dynamicColor: Boolean = false,
     val themeId: String = PresetThemes[0].id,
     val customThemes: List<CustomTheme> = emptyList(),
     val developerMode: Boolean = false,
@@ -40,7 +42,8 @@ data class Settings(
     val networkSetting: NetworkSetting = NetworkSetting(),
     val favoriteModels: List<Uuid> = emptyList(),
     val chatModelId: Uuid = Uuid.random(),
-    val fastModelId: Uuid = Uuid.random(),
+    // 为空时跟随全局聊天模型
+    val fastModelId: Uuid? = null,
     val fastModelReasoningLevel: ReasoningLevel = ReasoningLevel.AUTO,
     // 记忆整理用的模型，没设置时用快速模型
     val memoryModelId: Uuid? = null,
@@ -49,7 +52,8 @@ data class Settings(
     val imageGenerationModelId: Uuid = Uuid.random(),
     val enableAutoTitle: Boolean = true,
     val titlePrompt: String = DEFAULT_TITLE_PROMPT,
-    val translateModeId: Uuid = Uuid.random(),
+    // 为空时跟随全局聊天模型
+    val translateModeId: Uuid? = null,
     val translatePrompt: String = DEFAULT_TRANSLATION_PROMPT,
     val translateThinkingBudget: Int = 0,
     // 翻译页的目标语言，存 BCP 47 语言标签
@@ -59,7 +63,8 @@ data class Settings(
     // 回复结束后上下文占用达到聊天模型上下文窗口的 autoCompressThreshold 时自动压缩历史
     val enableAutoCompress: Boolean = true,
     val autoCompressThreshold: Float = 0.8f,
-    val ocrModelId: Uuid = Uuid.random(),
+    // 为空时跟随全局聊天模型
+    val ocrModelId: Uuid? = null,
     val ocrPrompt: String = DEFAULT_OCR_PROMPT,
     val assistantId: Uuid = DEFAULT_ASSISTANT_ID,
     val providers: List<ProviderSetting> = DEFAULT_PROVIDERS,
@@ -82,6 +87,9 @@ data class Settings(
     val modeInjections: List<PromptInjection.ModeInjection> = DEFAULT_MODE_INJECTIONS,
     val lorebooks: List<Lorebook> = emptyList(),
     val quickMessages: List<QuickMessage> = emptyList(),
+    // UI 脚本：背景嵌入、变量系统与正则组，需要绑定角色卡才生效
+    val uiScripts: List<UiScript> = emptyList(),
+    val uiScriptSettings: UiScriptSettings = UiScriptSettings(),
     val webServerEnabled: Boolean = false,
     val webServerPort: Int = 8080,
     val webServerJwtEnabled: Boolean = false,
@@ -142,6 +150,7 @@ enum class ConversationSortOrder {
 data class DisplaySetting(
     val userAvatar: Avatar = Avatar.Dummy,
     val userNickname: String = "",
+    val userSetupShown: Boolean = false,
     val userNarrativePerspective: NarrativePerspective = NarrativePerspective.SECOND_PERSON,
     val userPreferences: String = "",
     val userDescription: String = "",
@@ -174,6 +183,7 @@ data class DisplaySetting(
     val pasteLongTextAsFile: Boolean = false,
     val pasteLongTextThreshold: Int = 1000,
     val sendOnEnter: Boolean = false,
+    val swipeToConversationMap: Boolean = true,
     val enableAutoScroll: Boolean = true,
     val enableLatexRendering: Boolean = true,
     val enableQuoteHighlight: Boolean = false,

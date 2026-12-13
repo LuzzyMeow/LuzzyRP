@@ -22,6 +22,7 @@ import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.data.skills.SkillMetadata
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.withLockedMemoryMode
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.Tag
@@ -169,11 +170,18 @@ class AssistantDetailVM(
         viewModelScope.launch {
             var replaced: Assistant? = null
             settingsStore.update { settings ->
+                val previous = settings.assistants.firstOrNull { it.id == assistant.id }
+                val locked = previous?.withLockedMemoryMode(assistant) ?: assistant
+                val next = if (locked.isBuiltIn) {
+                    locked.copy(modeInjectionIds = emptySet(), lorebookIds = emptySet())
+                } else {
+                    locked
+                }
                 settings.copy(
                     assistants = settings.assistants.map {
-                        if (it.id == assistant.id) {
+                        if (it.id == next.id) {
                             replaced = it
-                            assistant
+                            next
                         } else {
                             it
                         }
@@ -182,6 +190,15 @@ class AssistantDetailVM(
             replaced?.let { old ->
                 checkAvatarDelete(old = old, new = assistant) // 删除旧头像
                 checkBackgroundDelete(old = old, new = assistant) // 删除旧背景
+                // 会话落库时会固定一份注入绑定；角色页改开关要同步到仍沿用旧绑定的会话，
+                // 否则用户关掉预设后旧会话依然按角色扮演注入走
+                conversationRepository.syncAssistantInjectionBindings(
+                    assistantId = assistant.id,
+                    previousModeInjectionIds = old.modeInjectionIds,
+                    newModeInjectionIds = assistant.modeInjectionIds,
+                    previousLorebookIds = old.lorebookIds,
+                    newLorebookIds = assistant.lorebookIds,
+                )
             }
         }
     }

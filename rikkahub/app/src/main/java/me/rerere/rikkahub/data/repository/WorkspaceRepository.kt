@@ -81,6 +81,30 @@ class WorkspaceRepository(
 
     suspend fun getById(id: String): WorkspaceEntity? = dao.getById(id)
 
+    suspend fun hasUsableRootfs(id: String): Boolean = dao.getById(id)?.let { manager.hasRootfs(it.root) } == true
+
+    suspend fun markShellReady(id: String) = updateShellState(id, WorkspaceShellStatus.READY.name)
+
+    suspend fun ensureDefault(id: String, name: String): WorkspaceEntity {
+        val now = System.currentTimeMillis()
+        val existing = dao.getById(id) ?: dao.getAll().firstOrNull { it.name.trim() == name }
+        val usableRoot = existing?.root?.takeIf(WorkspaceManager::isValidRoot)
+        val workspace = existing?.copy(
+            name = name,
+            root = usableRoot ?: id,
+            updatedAt = if (existing.name == name && usableRoot != null) existing.updatedAt else now,
+        ) ?: WorkspaceEntity(
+            id = id,
+            name = name,
+            root = id,
+            createdAt = now,
+            updatedAt = now,
+        )
+        manager.ensureWorkspace(workspace.root)
+        if (workspace != existing) dao.upsert(workspace)
+        return workspace
+    }
+
     suspend fun create(name: String): WorkspaceEntity {
         val id = Uuid.random().toString()
         val now = System.currentTimeMillis()
@@ -201,6 +225,36 @@ class WorkspaceRepository(
                 updatedAt = System.currentTimeMillis(),
             )
         )
+        return true
+    }
+
+    suspend fun replaceToolApprovals(id: String, approvals: Map<String, Boolean>) {
+        val workspace = dao.getById(id) ?: return
+        dao.upsert(
+            workspace.copy(
+                toolApprovals = JsonInstant.encodeToString(approvals),
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    /** 直接用原始挂载表落盘，供初始化写入系统共享存储（不做权限预检）。 */
+    suspend fun replaceStorageMounts(id: String, mounts: List<WorkspaceStorageMount>) {
+        val workspace = dao.getById(id) ?: return
+        dao.upsert(
+            workspace.copy(
+                storageMounts = JsonInstant.encodeToString(mounts),
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    /** 把共享存储整目录作为默认外部存储挂载；没有所有文件权限时跳过，用户可后配。 */
+    suspend fun ensureStorageMount(id: String, path: String): Boolean {
+        val workspace = dao.getById(id) ?: return false
+        if (workspace.storageMountList().any { it.path == path }) return true
+        if (!File(path).isDirectory) return false
+        setStorageMounts(id, workspace.storageMountList() + WorkspaceStorageMount(path = path, writable = false))
         return true
     }
 
@@ -329,6 +383,17 @@ class WorkspaceRepository(
         runCatching { backendOf(workspace).localAbsoluteFile(path) }
             .getOrNull()
             ?.takeIf { it.isFile }
+    }
+
+    suspend fun ensureParentDir(
+        id: String,
+        path: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val workspace = dao.getById(id) ?: return@withContext false
+        val file = runCatching { backendOf(workspace).localAbsoluteFile(path) }.getOrNull()
+            ?: return@withContext false
+        val parent = file.parentFile ?: return@withContext false
+        parent.isDirectory || parent.mkdirs()
     }
 
     /** 执行命令实际使用的 shell 路径 */

@@ -286,6 +286,25 @@ private val LEGACY_DEFAULT_PROVIDERS = listOf(
         },
         useResponseApi = true,
     ),
+    ProviderSetting.Claude(
+        id = Uuid.parse("b4deabea-20fb-4101-a74c-65679c7e4754"),
+        name = "MiniMax",
+        baseUrl = "https://api.minimaxi.com/anthropic/v1",
+        apiKey = "",
+        enabled = true,
+        builtIn = true,
+    ),
+    ProviderSetting.OpenAI(
+        id = Uuid.parse("a2bafe83-eaf8-47bf-a8c7-3dd82d89f637"),
+        name = "MIMO",
+        baseUrl = "https://api.xiaomimimo.com/v1",
+        apiKey = "",
+        enabled = true,
+        builtIn = true,
+    ),
+)
+
+val DEFAULT_PROVIDERS: List<ProviderSetting> = listOf(
     ProviderSetting.OpenAI(
         id = Uuid.parse("3de58b04-7ac6-4f25-8880-2e2638aeb1d6"),
         name = "STA1N API🍪",
@@ -311,24 +330,6 @@ private val LEGACY_DEFAULT_PROVIDERS = listOf(
             Text("主要为 RP 玩家服务的站点")
         },
     ),
-    ProviderSetting.Claude(
-        id = Uuid.parse("b4deabea-20fb-4101-a74c-65679c7e4754"),
-        name = "MiniMax",
-        baseUrl = "https://api.minimaxi.com/anthropic/v1",
-        apiKey = "",
-        enabled = true,
-        builtIn = true,
-    ),
-    ProviderSetting.OpenAI(
-        id = Uuid.parse("a2bafe83-eaf8-47bf-a8c7-3dd82d89f637"),
-        name = "MIMO",
-        baseUrl = "https://api.xiaomimimo.com/v1",
-        apiKey = "",
-        enabled = true,
-        builtIn = true,
-    ),
 )
-
-val DEFAULT_PROVIDERS: List<ProviderSetting> = emptyList()
 
 val LEGACY_DEFAULT_PROVIDER_IDS: Set<Uuid> = LEGACY_DEFAULT_PROVIDERS.mapTo(HashSet()) { it.id }

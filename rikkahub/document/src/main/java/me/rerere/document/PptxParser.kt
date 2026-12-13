@@ -1,7 +1,6 @@
 package me.rerere.document
 
 import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipEntry
@@ -17,6 +16,7 @@ object PptxParser {
     fun parse(file: File): String {
         return try {
             ZipFile(file).use { zipFile ->
+                zipFile.validateOfficeArchive()
                 val slides = mutableListOf<SlideContent>()
 
                 // Find all slide XML files and sort them by number
@@ -33,14 +33,14 @@ object PptxParser {
                 // Parse each slide
                 slideEntries.forEachIndexed { index, entry ->
                     val slideNumber = index + 1
-                    val slideContent = zipFile.getInputStream(entry).use { stream ->
+                    val slideContent = zipFile.officeInput(entry).use { stream ->
                         parseSlideXml(stream)
                     }
 
                     // Try to get notes for this slide
                     val notesEntry = zipFile.getEntry("ppt/notesSlides/notesSlide${slideNumber}.xml")
                     val notes = if (notesEntry != null) {
-                        zipFile.getInputStream(notesEntry).use { stream ->
+                        zipFile.officeInput(notesEntry).use { stream ->
                             parseNotesXml(stream)
                         }
                     } else ""
@@ -76,10 +76,7 @@ object PptxParser {
 
     private fun parseSlideXml(inputStream: InputStream): String {
         return try {
-            val factory = XmlPullParserFactory.newInstance()
-            factory.isNamespaceAware = true
-            val parser = factory.newPullParser()
-            parser.setInput(inputStream, "UTF-8")
+            val parser = officeXmlParser(inputStream)
 
             val result = StringBuilder()
 
@@ -370,10 +367,7 @@ object PptxParser {
 
     private fun parseNotesXml(inputStream: InputStream): String {
         return try {
-            val factory = XmlPullParserFactory.newInstance()
-            factory.isNamespaceAware = true
-            val parser = factory.newPullParser()
-            parser.setInput(inputStream, "UTF-8")
+            val parser = officeXmlParser(inputStream)
 
             val result = StringBuilder()
             var inNotesShape = false

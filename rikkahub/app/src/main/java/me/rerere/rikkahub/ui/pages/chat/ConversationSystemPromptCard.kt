@@ -16,6 +16,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,7 +33,7 @@ fun ConversationSystemPromptButton(
     onSystemPromptChange: (String?) -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var editText by rememberSaveable(customSystemPrompt) {
+    var editText by remember(customSystemPrompt) {
         mutableStateOf(customSystemPrompt ?: "")
     }
 

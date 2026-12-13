@@ -13,9 +13,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -32,13 +33,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -65,6 +69,7 @@ import me.rerere.rikkahub.data.db.DatabaseMigrationTracker
 import me.rerere.rikkahub.data.db.MigrationState
 import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
+import me.rerere.rikkahub.data.files.readChatDraft
 import me.rerere.rikkahub.data.repository.MediaCreationRepository
 import me.rerere.rikkahub.service.MediaCreationForegroundService
 import me.rerere.rikkahub.ui.activity.SafeModeActivity
@@ -91,12 +96,15 @@ import me.rerere.rikkahub.ui.pages.backup.BackupPage
 import me.rerere.rikkahub.ui.pages.chat.ChatPage
 import me.rerere.rikkahub.ui.pages.extensions.PromptPage
 import me.rerere.rikkahub.ui.pages.extensions.QuickMessagesPage
+import me.rerere.rikkahub.ui.pages.extensions.UiScriptPage
 import me.rerere.rikkahub.ui.pages.extensions.skills.SkillDetailPage
 import me.rerere.rikkahub.ui.pages.memory.MemoryFilePage
 import me.rerere.rikkahub.ui.pages.extensions.skills.SkillsPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspacePage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceDetailPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceFileEditorPage
+import me.rerere.rikkahub.ui.pages.preview.FilePreviewPage
+import me.rerere.rikkahub.ui.pages.preview.PreviewSource
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceSshEditorPage
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceTerminalPage
 import me.rerere.workspace.WorkspaceStorageArea
@@ -293,20 +301,22 @@ class RouteActivity : ComponentActivity() {
         }
         val migrationState by DatabaseMigrationTracker.state.collectAsStateWithLifecycle()
 
-        val startScreen = Screen.Chat(
-            id = readStringPreference("lastConversationId", null)
-                ?.takeIf { it.isNotBlank() }
-                ?: Uuid.random().toString()
-        )
+        val startScreen = remember {
+            val lastId = readStringPreference("lastConversationId", null)?.let(Uuid::parseOrNull)
+            Screen.Chat(id = (lastId ?: Uuid.random()).toString())
+        }
 
         val backStack = rememberNavBackStack(startScreen)
         LaunchedEffect(Unit) {
             if (explicitConversationId != null) return@LaunchedEffect
+            if (backStack.lastOrNull() != startScreen || readChatDraft(Uuid.parse(startScreen.id)) != null) {
+                return@LaunchedEffect
+            }
             val assistantId = settingsStore.awaitLoaded().assistantId
             val latest = conversationRepository.getLatestConversationWithMessages(assistantId)
                 ?: return@LaunchedEffect
             val target = Screen.Chat(latest.id.toString())
-            if (backStack.lastOrNull() != target) {
+            if (backStack.lastOrNull() == startScreen && startScreen != target) {
                 backStack.clear()
                 backStack.add(target)
             }
@@ -334,6 +344,10 @@ class RouteActivity : ComponentActivity() {
                         .semantics { testTagsAsResourceId = true }
                         .background(MaterialTheme.colorScheme.background)
                 ) {
+                    val previewReducedMotion = remember { !android.animation.ValueAnimator.areAnimatorsEnabled() }
+                    val previewEnterDuration = if (previewReducedMotion) 0 else 200
+                    val previewExitDuration = if (previewReducedMotion) 0 else 120
+                    val navDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
                     NavDisplay(
                         backStack = backStack,
                         entryDecorators = listOf(
@@ -344,24 +358,23 @@ class RouteActivity : ComponentActivity() {
                         // 同一帧内连续两次返回时 NavDisplay 的返回状态还没更新，会多回调一次，不加判断会把栈弹空
                         onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
                         transitionSpec = {
-                            if (backStack.size == 1) fadeIn() togetherWith fadeOut()
-                            else {
-                                slideInHorizontally { it } togetherWith
-                                    slideOutHorizontally { -it / 2 } + scaleOut(targetScale = 0.7f) + fadeOut()
-                            }
+                            val enter = fadeIn(tween(previewEnterDuration))
+                            val exit = fadeOut(tween(previewExitDuration))
+                            if (backStack.size == 1 || previewReducedMotion) enter togetherWith exit
+                            else (enter + slideInHorizontally(tween(previewEnterDuration)) { navDirection * it / 14 }) togetherWith exit
                         },
                         popTransitionSpec = {
-                            slideInHorizontally { -it / 2 } + scaleIn(initialScale = 0.7f) + fadeIn() togetherWith
-                                slideOutHorizontally { it }
+                            val exit = fadeOut(tween(previewExitDuration))
+                            fadeIn(tween(previewEnterDuration)) togetherWith if (previewReducedMotion) exit
+                            else exit + slideOutHorizontally(tween(previewExitDuration)) { navDirection * it / 14 }
                         },
                         predictivePopTransitionSpec = {
-                            slideInHorizontally { -it / 2 } + scaleIn(initialScale = 0.7f) + fadeIn() togetherWith
-                                slideOutHorizontally { it }
+                            fadeIn(tween(previewEnterDuration)) togetherWith fadeOut(tween(previewExitDuration))
                         },
                         entryProvider = entryProvider {
                             entry<Screen.Chat>(
-                                metadata = NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() }
-                                    + NavDisplay.popTransitionSpec { fadeIn() togetherWith fadeOut() }
+                                metadata = NavDisplay.transitionSpec { fadeIn(tween(previewEnterDuration)) togetherWith fadeOut(tween(previewExitDuration)) }
+                                    + NavDisplay.popTransitionSpec { fadeIn(tween(previewEnterDuration)) togetherWith fadeOut(tween(previewExitDuration)) }
                             ) { key ->
                                 ChatPage(
                                     id = Uuid.parse(key.id),
@@ -430,8 +443,8 @@ class RouteActivity : ComponentActivity() {
                                 SettingPage()
                             }
 
-                            entry<Screen.MemorySettings> {
-                                MemorySettingsPage()
+                            entry<Screen.MemorySettings> { key ->
+                                MemorySettingsPage(initialAssistantId = key.assistantId)
                             }
 
                             entry<Screen.ConversationMemory> { key ->
@@ -537,6 +550,10 @@ class RouteActivity : ComponentActivity() {
                                 SettingMcpPage()
                             }
 
+                            entry<Screen.SettingCraft> {
+                                me.rerere.rikkahub.ui.pages.setting.SettingCraftPage()
+                            }
+
                             entry<Screen.SettingMcpDetail> { key ->
                                 SettingMcpDetailPage(id = Uuid.parse(key.serverId))
                             }
@@ -561,6 +578,9 @@ class RouteActivity : ComponentActivity() {
                                 LogPage()
                             }
 
+                            entry<Screen.SettingUiScripts> {
+                                UiScriptPage()
+                            }
                             entry<Screen.QuickMessages> {
                                 QuickMessagesPage()
                             }
@@ -595,6 +615,36 @@ class RouteActivity : ComponentActivity() {
                                     area = WorkspaceStorageArea.valueOf(key.area),
                                     path = key.path,
                                 )
+                            }
+
+                            entry<Screen.WorkspaceFilePreview>(
+                                metadata = NavDisplay.transitionSpec {
+                                    fadeIn(tween(previewEnterDuration)) + slideInVertically { if (previewReducedMotion) 0 else it / 24 } togetherWith fadeOut(tween(previewExitDuration))
+                                } + NavDisplay.popTransitionSpec {
+                                    fadeIn(tween(previewEnterDuration)) togetherWith fadeOut(tween(previewExitDuration)) + slideOutVertically { if (previewReducedMotion) 0 else it / 16 }
+                                } + NavDisplay.predictivePopTransitionSpec {
+                                    fadeIn(tween(previewEnterDuration)) togetherWith fadeOut(tween(previewExitDuration)) + slideOutVertically { if (previewReducedMotion) 0 else it / 16 }
+                                }
+                            ) { key ->
+                                FilePreviewPage(
+                                    source = PreviewSource.Workspace(
+                                        id = key.id,
+                                        area = WorkspaceStorageArea.valueOf(key.area),
+                                        path = key.path,
+                                    )
+                                )
+                            }
+
+                            entry<Screen.LocalFilePreview>(
+                                metadata = NavDisplay.transitionSpec {
+                                    fadeIn(tween(previewEnterDuration)) + slideInVertically { if (previewReducedMotion) 0 else it / 24 } togetherWith fadeOut(tween(previewExitDuration))
+                                } + NavDisplay.popTransitionSpec {
+                                    fadeIn(tween(previewEnterDuration)) togetherWith fadeOut(tween(previewExitDuration)) + slideOutVertically { if (previewReducedMotion) 0 else it / 16 }
+                                } + NavDisplay.predictivePopTransitionSpec {
+                                    fadeIn(tween(previewEnterDuration)) togetherWith fadeOut(tween(previewExitDuration)) + slideOutVertically { if (previewReducedMotion) 0 else it / 16 }
+                                }
+                            ) { key ->
+                                FilePreviewPage(PreviewSource.Local(key.path, key.displayName, key.mime))
                             }
 
                             entry<Screen.SkillDetail> { key ->
@@ -705,7 +755,7 @@ sealed interface Screen : NavKey {
     data object Setting : Screen
 
     @Serializable
-    data object MemorySettings : Screen
+    data class MemorySettings(val assistantId: String? = null) : Screen
 
     @Serializable
     data class ConversationMemory(val conversationId: String) : Screen
@@ -739,6 +789,9 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object SettingPreferencesGeneral : Screen
+
+    @Serializable
+    data object SettingUiScripts : Screen
 
     @Serializable
     data object SettingPreferencesUI : Screen
@@ -778,6 +831,9 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object SettingMcp : Screen
+
+    @Serializable
+    data object SettingCraft : Screen
 
     @Serializable
     data class SettingMcpDetail(val serverId: String) : Screen
@@ -821,6 +877,12 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data class WorkspaceFileEditor(val id: String, val area: String, val path: String) : Screen
+
+    @Serializable
+    data class WorkspaceFilePreview(val id: String, val area: String, val path: String) : Screen
+
+    @Serializable
+    data class LocalFilePreview(val path: String, val displayName: String, val mime: String = "") : Screen
 
     @Serializable
     data class SkillDetail(val skillName: String) : Screen

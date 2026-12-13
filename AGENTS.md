@@ -14,7 +14,7 @@ LuzzyRP **永远只保持单 `main` 仓库**，不再创建或保留远程 `rp-h
 | 子工程 | 目录 | 应用名 | applicationId | versionName / versionCode |
 | --- | --- | --- | --- | --- |
 | RP-Hub | `/` | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.6.8` / `31` |
-| LuzzyRi | `/rikkahub/` | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.0.47` / `48` |
+| LuzzyRi | `/rikkahub/` | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.1.19` / `127` |
 
 两个应用都只发布 debug APK。不要执行 `assembleRelease`、`bundlePlayRelease` 或发布 AAB。
 
@@ -64,7 +64,7 @@ app/build/outputs/apk/debug/app-debug.apk
 cd D:\.Luzzy\LuzzyRP\rikkahub
 $env:JAVA_HOME = 'D:\.Luzzy\Tool\Java\jdk-21'
 $env:GRADLE_USER_HOME = 'D:\.Luzzy\Tool\Gradle'
-.\gradlew.bat :app:assembleGithubDebug --no-daemon
+.\gradlew.bat :app:assembleGithubDebug --no-daemon --no-configuration-cache
 ```
 
 产物：
@@ -72,6 +72,14 @@ $env:GRADLE_USER_HOME = 'D:\.Luzzy\Tool\Gradle'
 ```text
 rikkahub/app/build/outputs/apk/github/debug/app-github-universal-debug.apk
 ```
+
+## Craft 原生创作工具
+
+- 七款 Craft CLI 的清单位于 `rikkahub/app/src/main/assets/craft/manifest.json`，安装到应用私有 `files/craft/`，通过 `/craft` 只读挂载进 Rootfs。
+- 默认关闭，安装后不自动启用；没有 READY 工作区时允许安装并跳过冒烟，首次执行时再解析工作区。内置助手允许手动开启 Craft，这是有意例外。
+- 升级必须保留旧版本直到新版本冒烟通过，失败自动回滚；`craft_help/craft_run/craft_read` 是模型可见的三个工具，不走 MCP。
+- 原生预览统一位于 `rikkahub/app/src/main/java/me/rerere/rikkahub/ui/pages/preview/`，路由为 `WorkspaceFilePreview` / `LocalFilePreview`；旧版 `.doc/.ppt/.xls` 不强行解析，只提供 Craft 转换或外部打开。
+- 清单更新脚本为 `rikkahub/tools/update-craft-manifest.ps1`，同步更新 App assets 与仓库根 `craft/manifest.json`，只生成 diff，不自动提交。
 
 ## 构建与发布规则
 
@@ -91,7 +99,7 @@ rikkahub/app/build/outputs/apk/github/debug/app-github-universal-debug.apk
 
 ## 设备验证
 
-- 只使用用户明确授权的手机 ADB；当前授权设备为小米 `25098PN5AC`（序列号 `df97f3c4`）。
+- 只使用用户明确授权的手机 ADB；当前授权设备为小米 `25098PN5AC`（序列号 `df97f3c4`）与 vivo `V2020A`（序列号 `91b140f4`，Android 10 / SDK 29，1080×2400 @480dpi）。
 - 禁止对 Pico/VR 设备执行任何 ADB 命令，包括当前在线的 `PA921BMGL3190210G`。
 - 覆盖安装使用 `adb install -r`，默认保留应用数据；没有已授权手机时设备验证标记 `NOT_RUN`。
 - “编译通过”不等于“设备已验证”；未执行的真机交互必须如实标记 `NOT_RUN`。

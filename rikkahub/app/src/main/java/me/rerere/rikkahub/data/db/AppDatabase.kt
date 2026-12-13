@@ -15,6 +15,8 @@ import me.rerere.rikkahub.data.db.dao.ManagedFileDAO
 import me.rerere.rikkahub.data.db.dao.MediaCreationDAO
 import me.rerere.rikkahub.data.db.dao.MemoryConsolidationDAO
 import me.rerere.rikkahub.data.db.dao.MemoryDAO
+import me.rerere.rikkahub.data.db.dao.MemoryEmbeddingDAO
+import me.rerere.rikkahub.data.db.dao.MemoryFactSourceDAO
 import me.rerere.rikkahub.data.db.dao.MessageNodeDAO
 import me.rerere.rikkahub.data.db.dao.RpMemoryDAO
 import me.rerere.rikkahub.data.db.dao.TranslationHistoryDAO
@@ -30,6 +32,8 @@ import me.rerere.rikkahub.data.db.entity.MediaCreationNodeEntity
 import me.rerere.rikkahub.data.db.entity.MediaCreationRecordEntity
 import me.rerere.rikkahub.data.db.entity.MediaCreationSessionEntity
 import me.rerere.rikkahub.data.db.entity.MemoryConsolidationEntity
+import me.rerere.rikkahub.data.db.entity.MemoryEmbeddingEntity
+import me.rerere.rikkahub.data.db.entity.MemoryFactSourceEntity
 import me.rerere.rikkahub.data.db.entity.MemoryFileEntity
 import me.rerere.rikkahub.data.db.entity.MessageNodeEntity
 import me.rerere.rikkahub.data.db.entity.RpMemoryEntity
@@ -47,6 +51,8 @@ import me.rerere.rikkahub.utils.JsonInstant
         ConversationEntity::class,
         MemoryFileEntity::class,
         MemoryConsolidationEntity::class,
+        MemoryEmbeddingEntity::class,
+        MemoryFactSourceEntity::class,
         RpMemoryEntity::class,
         GenMediaEntity::class,
         MessageNodeEntity::class,
@@ -61,7 +67,7 @@ import me.rerere.rikkahub.utils.JsonInstant
         UsageRecordEntity::class,
         ImportBatchEntity::class,
     ],
-    version = 36,
+    version = 39,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -90,6 +96,9 @@ import me.rerere.rikkahub.utils.JsonInstant
         AutoMigration(from = 33, to = 34),
         AutoMigration(from = 34, to = 35),
         AutoMigration(from = 35, to = 36),
+        AutoMigration(from = 36, to = 37),
+        AutoMigration(from = 37, to = 38),
+        AutoMigration(from = 38, to = 39),
     ]
 )
 @TypeConverters(TokenUsageConverter::class)
@@ -99,6 +108,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDAO
 
     abstract fun memoryConsolidationDao(): MemoryConsolidationDAO
+
+    abstract fun memoryEmbeddingDao(): MemoryEmbeddingDAO
+
+    abstract fun memoryFactSourceDao(): MemoryFactSourceDAO
 
     abstract fun rpMemoryDao(): RpMemoryDAO
 

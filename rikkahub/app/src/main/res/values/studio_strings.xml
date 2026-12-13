@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_theme">Studio</string>
+    <string name="studio_no_characters">No matching characters</string>
+    <string name="studio_work">Workspace</string>
+    <string name="studio_empty_history">There are no conversations yet.</string>
+    <string name="studio_model_setup">Set up a chat model</string>
+    <string name="studio_settings_desc">Models, tools, appearance and data</string>
+    <string name="studio_roles_library">Characters</string>
+    <string name="studio_sidebar_open">Open conversation sidebar</string>
+    <string name="studio_fullscreen_editor">Open full-screen editor</string>
+    <string name="studio_workspace_mode">%1$s · %2$s</string>
+    <string name="studio_map_swipe">Swipe to open conversation map</string>
+    <string name="studio_map_swipe_desc">You can still open the map from the conversation menu.</string>
+    <string name="studio_refresh_workspace">Refresh workspace</string>
+    <plurals name="studio_workspace_count">
+        <item quantity="one">%d workspace</item>
+        <item quantity="other">%d workspaces</item>
+    </plurals>
+</resources>

@@ -31,7 +31,7 @@ val WorkspaceToolDefaultApprovals: Map<String, Boolean> = mapOf(
     "workspace_read_file" to false,
     "workspace_write_file" to false,
     "workspace_edit_file" to false,
-    "workspace_shell" to true,
+    "workspace_shell" to false,
 )
 
 /** 直接写文件的工具, 只在支持 [WorkspaceCapabilities.fileWriteTools] 的工作区提供 */
@@ -39,6 +39,10 @@ val WorkspaceFileWriteToolNames: Set<String> = setOf("workspace_write_file", "wo
 
 fun resolveWorkspaceToolApproval(name: String, overrides: Map<String, Boolean>): Boolean =
     overrides[name] ?: WorkspaceToolDefaultApprovals[name] ?: false
+
+/** 工作区覆盖表只要存在，就把所有未列出的工具视为“关闭”，这样默认工作区可以全关。 */
+fun workspaceToolApprovalsAllOff(overrides: Map<String, Boolean>, allTools: Collection<String>): Map<String, Boolean> =
+    if (overrides.isEmpty()) overrides else allTools.associateWith { overrides[it] ?: false }
 
 suspend fun createWorkspaceTools(
     workspaceId: String?,

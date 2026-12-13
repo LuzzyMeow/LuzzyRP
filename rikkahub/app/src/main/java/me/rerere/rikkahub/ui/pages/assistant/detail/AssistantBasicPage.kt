@@ -43,8 +43,10 @@ import me.rerere.ai.provider.ModelType
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 import me.rerere.rikkahub.data.files.FilesManager
+import me.rerere.rikkahub.data.ai.compaction.CompactionProfiles
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Avatar
+import me.rerere.rikkahub.data.model.DefaultAssistant
 import me.rerere.rikkahub.ui.components.ai.ModelField
 import me.rerere.rikkahub.ui.components.ai.ModelListSheet
 import me.rerere.rikkahub.ui.components.ai.ReasoningButton
@@ -89,11 +91,14 @@ fun AssistantBasicPage(id: String) {
                     BackButton()
                 },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) { innerPadding ->
         AssistantBasicContent(
             innerPadding = innerPadding,
@@ -117,6 +122,7 @@ internal fun AssistantBasicContent(
     onUpdate: (Assistant) -> Unit,
     vm: AssistantDetailVM
 ) {
+    val locked = assistant.isBuiltIn
     val modelListState = rememberModelListState(
         modelId = assistant.chatModelId,
         providers = providers,
@@ -157,19 +163,15 @@ internal fun AssistantBasicContent(
                 UIAvatar(
                     value = assistant.avatar,
                     name = assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) },
-                    onUpdate = { avatar ->
-                        onUpdate(
-                            assistant.copy(
-                                avatar = avatar
-                            )
-                        )
+                    onUpdate = if (locked) null else { avatar ->
+                        onUpdate(assistant.copy(avatar = avatar))
                     },
                     modifier = Modifier
                         .size(104.dp)
                         .heroAnimation("assistant_${assistant.id}")
                 )
                 val avatarImage = assistant.avatar as? Avatar.Image
-                if (avatarImage != null) {
+                if (avatarImage != null && !locked) {
                     TextButton(onClick = { adjustAvatar(Uri.parse(avatarImage.url)) }) {
                         Text(stringResource(R.string.luzzy_adjust_avatar_position))
                     }
@@ -183,6 +185,7 @@ internal fun AssistantBasicContent(
             ) {
                 OutlinedTextField(
                     value = assistant.name,
+                    enabled = !locked,
                     onValueChange = {
                         onUpdate(
                             assistant.copy(
@@ -210,9 +213,15 @@ internal fun AssistantBasicContent(
                 supportingContent = { Text(stringResource(R.string.assistant_page_workspace_desc)) },
             ) {
                 val selectedWorkspace = workspaces.find { it.id == assistant.workspaceId?.toString() }
+                val workspaceOptions = if (locked) {
+                    workspaces
+                } else {
+                    workspaces.filterNot { it.id == DefaultAssistant.workspaceId }
+                }
                 Select(
-                    options = listOf<WorkspaceEntity?>(null) + workspaces,
+                    options = listOf<WorkspaceEntity?>(null) + workspaceOptions,
                     selectedOption = selectedWorkspace,
+                    enabled = !locked,
                     onOptionSelected = { workspace ->
                         onUpdate(
                             assistant.copy(
@@ -228,6 +237,7 @@ internal fun AssistantBasicContent(
             }
             switchItem(
                 checked = assistant.useAssistantAvatar,
+                enabled = !locked,
                 onCheckedChange = {
                     onUpdate(
                         assistant.copy(
@@ -362,7 +372,7 @@ internal fun AssistantBasicContent(
                     )
                 }
             }
-            formItem(
+            if (CompactionProfiles.weaveEnabled(assistant.memoryMode)) formItem(
                 headlineContent = { Text(stringResource(R.string.assistant_page_context_message_limit)) },
                 supportingContent = { Text(stringResource(R.string.assistant_page_context_message_limit_desc)) },
             ) {
@@ -469,6 +479,7 @@ internal fun AssistantBasicContent(
         CardGroup {
             switchItem(
                 checked = assistant.useGradientBackground,
+                enabled = !locked,
                 onCheckedChange = {
                     onUpdate(
                         assistant.copy(
@@ -483,6 +494,7 @@ internal fun AssistantBasicContent(
             if (!assistant.useGradientBackground) {
                 switchItem(
                     checked = assistant.useAvatarAsBackground,
+                    enabled = !locked,
                     onCheckedChange = {
                         onUpdate(
                             assistant.copy(
@@ -500,6 +512,7 @@ internal fun AssistantBasicContent(
                     BackgroundPicker(
                         background = assistant.background,
                         backgroundOpacity = assistant.backgroundOpacity,
+                        enabled = !locked,
                         onUpdate = { background ->
                             onUpdate(
                                 assistant.copy(
@@ -529,6 +542,7 @@ internal fun AssistantBasicContent(
                 ) {
                     Slider(
                         value = backgroundOpacity,
+                        enabled = !locked,
                         onValueChange = {
                             onUpdate(
                                 assistant.copy(

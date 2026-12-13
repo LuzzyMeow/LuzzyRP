@@ -43,6 +43,9 @@ interface RpMemoryDAO {
     @Query("DELETE FROM rp_memory_entries WHERE conversation_id = :conversationId")
     suspend fun deleteForConversation(conversationId: String)
 
+    @Query("DELETE FROM rp_memory_entries WHERE assistant_id = :assistantId")
+    suspend fun deleteForAssistant(assistantId: String)
+
     @Query("DELETE FROM rp_memory_entries")
     suspend fun deleteAll()
 }

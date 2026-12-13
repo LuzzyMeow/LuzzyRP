@@ -1,22 +1,18 @@
 package me.rerere.rikkahub.ui.pages.assistant.detail
 
 import android.text.format.DateUtils
-import androidx.annotation.StringRes
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.Brain02
 import me.rerere.hugeicons.stroke.Delete01
-import me.rerere.hugeicons.stroke.Settings03
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -33,13 +29,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -51,38 +46,32 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.ai.MemoryConsolidationStatus
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.AssistantMemoryMode
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.model.groupByDirectory
 import me.rerere.rikkahub.data.model.memoryTitleOf
-import kotlinx.coroutines.launch
 import me.rerere.rikkahub.ui.components.ai.ExtensionEmptyState
+import me.rerere.rikkahub.ui.components.ai.ModelField
+import me.rerere.rikkahub.ui.components.ai.ModelListSheet
+import me.rerere.rikkahub.ui.components.ai.ModelListState
+import me.rerere.rikkahub.ui.components.ai.rememberModelListState
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.ItemAction
 import me.rerere.rikkahub.ui.components.ui.ItemActionMenu
-import me.rerere.rikkahub.ui.components.ui.PagerTab
-import me.rerere.rikkahub.ui.components.ui.PagerTabs
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.pages.memory.resultText
+import me.rerere.rikkahub.ui.pages.setting.MemorySettingsVM
+import me.rerere.rikkahub.ui.pages.setting.RpMemoryContent
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.ui.components.RikkaConfirmDialog
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-
-// 记忆文件放第一页：从侧边栏的整理入口进来时能直接看到整理状态
-private enum class MemoryTab(
-    override val icon: ImageVector,
-    @param:StringRes private val labelRes: Int,
-) : PagerTab {
-    FILES(HugeIcons.Brain02, R.string.assistant_page_manage_memory_title),
-    SETTINGS(HugeIcons.Settings03, R.string.settings);
-
-    override val label: String
-        @Composable get() = stringResource(labelRes)
-}
+import me.rerere.ai.provider.ModelType
 
 @Composable
 fun AssistantMemoryPage(id: String) {
@@ -91,13 +80,22 @@ fun AssistantMemoryPage(id: String) {
             parametersOf(id)
         }
     )
+    val rpVm: MemorySettingsVM = koinViewModel()
     val assistant by vm.assistant.collectAsStateWithLifecycle()
     val memories by vm.memories.collectAsStateWithLifecycle()
     val consolidation by vm.memoryConsolidation.collectAsStateWithLifecycle()
+    val settings = LocalSettings.current
+    val embeddingModel = rememberModelListState(
+        modelId = assistant.memoryEmbeddingModelId,
+        providers = settings.providers,
+        type = ModelType.EMBEDDING,
+    )
     val navController = LocalNavController.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val pagerState = rememberPagerState { MemoryTab.entries.size }
-    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(id) {
+        rpVm.selectAssistant(id)
+    }
 
     Scaffold(
         topBar = {
@@ -109,182 +107,83 @@ fun AssistantMemoryPage(id: String) {
                     BackButton()
                 },
                 actions = {
-                    if (MemoryTab.entries[pagerState.currentPage] == MemoryTab.FILES) {
+                    if (assistant.memoryMode == AssistantMemoryMode.NORMAL) {
                         IconButton(onClick = { navController.navigate(Screen.MemoryFile(vm.memoryId, null)) }) {
                             Icon(HugeIcons.Add01, contentDescription = stringResource(R.string.add))
                         }
                     }
                 },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            PagerTabs(
-                pagerState = pagerState,
-                tabs = MemoryTab.entries,
-                modifier = Modifier.padding(bottom = 4.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-            )
-
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) { page ->
-                when (MemoryTab.entries[page]) {
-                    MemoryTab.FILES -> MemoryFilesTab(
-                        memories = memories,
-                        consolidation = consolidation.takeIf { assistant.enableMemory },
-                        onOrganizeMemory = { vm.organizeMemory() },
-                        onOpenMemory = { path -> navController.navigate(Screen.MemoryFile(vm.memoryId, path)) },
-                        onDeleteMemory = { vm.deleteMemory(it) },
-                        onOpenSettings = {
-                            scope.launch { pagerState.animateScrollToPage(MemoryTab.SETTINGS.ordinal) }
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                CardGroup {
+                    item(
+                        headlineContent = { Text(stringResource(R.string.luzzy_memory_mode)) },
+                        supportingContent = {
+                            Text(
+                                stringResource(
+                                    if (assistant.isBuiltIn) {
+                                        R.string.luzzy_memory_builtin_fixed
+                                    } else {
+                                        R.string.luzzy_memory_mode_locked
+                                    }
+                                )
+                            )
+                        },
+                        trailingContent = {
+                            Text(
+                                text = stringResource(
+                                    when (assistant.memoryMode) {
+                                        AssistantMemoryMode.RP -> R.string.luzzy_memory_mode_rp
+                                        AssistantMemoryMode.NORMAL -> R.string.luzzy_memory_mode_normal
+                                    }
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         },
                     )
-
-                    MemoryTab.SETTINGS -> MemorySettingsTab(
-                        assistant = assistant,
-                        onUpdateAssistant = { vm.update(it) },
-                    )
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun MemorySettingsTab(
-    assistant: Assistant,
-    onUpdateAssistant: (Assistant) -> Unit,
-) {
-    var showTimeReminderIntervalDialog by remember(assistant.id) { mutableStateOf(false) }
-    var timeReminderIntervalInput by remember(assistant.id) { mutableStateOf("") }
-
-    if (showTimeReminderIntervalDialog) {
-        val interval = timeReminderIntervalInput.toIntOrNull()?.takeIf { it > 0 }
-        AlertDialog(
-            onDismissRequest = { showTimeReminderIntervalDialog = false },
-            title = { Text(stringResource(R.string.assistant_page_time_reminder_interval)) },
-            text = {
-                TextField(
-                    value = timeReminderIntervalInput,
-                    onValueChange = { timeReminderIntervalInput = it },
-                    label = { Text(stringResource(R.string.assistant_page_time_reminder_interval_label)) },
-                    supportingText = { Text(stringResource(R.string.assistant_page_time_reminder_interval_hint)) },
-                    isError = interval == null,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = interval != null,
-                    onClick = {
-                        interval?.let {
-                            onUpdateAssistant(assistant.copy(timeReminderIntervalMinutes = it))
+            when (assistant.memoryMode) {
+                AssistantMemoryMode.RP -> RpMemoryContent(
+                    vm = rpVm,
+                    modifier = Modifier.fillMaxSize(),
+                    footer = {
+                        item {
+                            TimeReminderCard(
+                                assistant = assistant,
+                                editable = !assistant.isBuiltIn,
+                                onUpdateAssistant = { vm.update(it) },
+                            )
                         }
-                        showTimeReminderIntervalDialog = false
                     },
-                ) {
-                    Text(stringResource(R.string.assistant_page_save))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTimeReminderIntervalDialog = false }) {
-                    Text(stringResource(R.string.assistant_page_cancel))
-                }
-            },
-        )
-    }
+                )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        CardGroup {
-            switchItem(
-                checked = assistant.enableMemory,
-                onCheckedChange = {
-                    onUpdateAssistant(
-                        assistant.copy(
-                            enableMemory = it
-                        )
-                    )
-                },
-                supportingContent = { Text(stringResource(R.string.assistant_page_memory_desc)) },
-                headlineContent = { Text(stringResource(R.string.assistant_page_memory)) },
-            )
-            switchItem(
-                checked = assistant.autoConsolidateMemory,
-                onCheckedChange = {
-                    onUpdateAssistant(
-                        assistant.copy(
-                            autoConsolidateMemory = it
-                        )
-                    )
-                },
-                enabled = assistant.enableMemory,
-                supportingContent = { Text(stringResource(R.string.assistant_page_memory_auto_dream_desc)) },
-                headlineContent = { Text(stringResource(R.string.assistant_page_memory_auto_dream)) },
-            )
-            switchItem(
-                checked = assistant.enableRecentChatsReference,
-                onCheckedChange = {
-                    onUpdateAssistant(
-                        assistant.copy(
-                            enableRecentChatsReference = it
-                        )
-                    )
-                },
-                supportingContent = { Text(stringResource(R.string.assistant_page_recent_chats_desc)) },
-                headlineContent = { Text(stringResource(R.string.assistant_page_recent_chats)) },
-            )
-        }
-
-        CardGroup {
-            switchItem(
-                checked = assistant.enableTimeReminder,
-                onCheckedChange = {
-                    onUpdateAssistant(
-                        assistant.copy(
-                            enableTimeReminder = it
-                        )
-                    )
-                },
-                supportingContent = { Text(stringResource(R.string.assistant_page_time_reminder_desc)) },
-                headlineContent = { Text(stringResource(R.string.assistant_page_time_reminder)) },
-            )
-            if (assistant.enableTimeReminder) {
-                item(
-                    headlineContent = { Text(stringResource(R.string.assistant_page_time_reminder_interval)) },
-                    supportingContent = { Text(stringResource(R.string.assistant_page_time_reminder_interval_desc)) },
-                    trailingContent = {
-                        Text(
-                            text = stringResource(
-                                R.string.assistant_page_time_reminder_interval_value,
-                                assistant.timeReminderIntervalMinutes
-                            ),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    onClick = {
-                        timeReminderIntervalInput = assistant.timeReminderIntervalMinutes.toString()
-                        showTimeReminderIntervalDialog = true
-                    },
+                AssistantMemoryMode.NORMAL -> NormalMemoryTab(
+                    assistant = assistant,
+                    memories = memories,
+                    consolidation = consolidation.takeIf { assistant.enableMemory },
+                    embeddingModel = embeddingModel,
+                    editable = !assistant.isBuiltIn,
+                    onUpdateAssistant = { vm.update(it) },
+                    onOrganizeMemory = { vm.organizeMemory() },
+                    onOpenMemory = { path -> navController.navigate(Screen.MemoryFile(vm.memoryId, path)) },
+                    onDeleteMemory = { vm.deleteMemory(it) },
                 )
             }
         }
@@ -292,114 +191,163 @@ private fun MemorySettingsTab(
 }
 
 @Composable
-private fun MemoryFilesTab(
+private fun NormalMemoryTab(
+    assistant: Assistant,
     memories: List<MemoryFile>,
-    // 为 null 时不显示整理入口
     consolidation: MemoryConsolidationStatus?,
+    embeddingModel: ModelListState,
+    editable: Boolean,
+    onUpdateAssistant: (Assistant) -> Unit,
     onOrganizeMemory: () -> Unit,
     onOpenMemory: (path: String) -> Unit,
     onDeleteMemory: (MemoryFile) -> Unit,
-    onOpenSettings: () -> Unit,
 ) {
     var pendingDeleteMemory by remember { mutableStateOf<MemoryFile?>(null) }
     val memoryGroups = remember(memories) { memories.groupByDirectory() }
 
-    // 空列表不滚动，占位才能在剩余空间里居中
-    if (memoryGroups.isEmpty()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (consolidation != null) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            CardGroup {
+                switchItem(
+                    checked = assistant.enableMemory,
+                    enabled = editable,
+                    onCheckedChange = { onUpdateAssistant(assistant.copy(enableMemory = it)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_memory_desc)) },
+                    headlineContent = { Text(stringResource(R.string.assistant_page_memory)) },
+                )
+                switchItem(
+                    checked = assistant.autoConsolidateMemory,
+                    enabled = editable && assistant.enableMemory,
+                    onCheckedChange = { onUpdateAssistant(assistant.copy(autoConsolidateMemory = it)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_memory_auto_dream_desc)) },
+                    headlineContent = { Text(stringResource(R.string.assistant_page_memory_auto_dream)) },
+                )
+                switchItem(
+                    checked = assistant.enableRecentChatsReference,
+                    enabled = editable,
+                    onCheckedChange = { onUpdateAssistant(assistant.copy(enableRecentChatsReference = it)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_recent_chats_desc)) },
+                    headlineContent = { Text(stringResource(R.string.assistant_page_recent_chats)) },
+                )
+            }
+        }
+
+        if (assistant.enableMemory) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                CardGroup {
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.luzzy_memory_normal_embedding)) },
+                        supportingContent = { Text(stringResource(R.string.luzzy_memory_normal_embedding_desc)) },
+                    ) {
+                        ModelField(
+                            model = embeddingModel.currentModel,
+                            onClick = { embeddingModel.open() },
+                        )
+                        if (assistant.memoryEmbeddingModelId != null) {
+                            TextButton(
+                                onClick = {
+                                    onUpdateAssistant(assistant.copy(memoryEmbeddingModelId = null))
+                                },
+                            ) {
+                                Text(stringResource(R.string.luzzy_memory_normal_embedding_off))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (consolidation != null) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                 MemoryConsolidationSection(
                     status = consolidation,
                     onOrganize = onOrganizeMemory,
                 )
             }
-            Box(modifier = Modifier.weight(1f)) {
+        }
+
+        if (memoryGroups.isEmpty()) {
+            Box(modifier = Modifier.fillMaxWidth().height(320.dp)) {
                 ExtensionEmptyState(
                     message = stringResource(R.string.assistant_page_memory_empty),
                     description = stringResource(
-                        if (consolidation != null) {
+                        if (assistant.enableMemory) {
                             R.string.assistant_page_memory_empty_hint
                         } else {
                             R.string.assistant_page_memory_empty_disabled_hint
                         }
                     ),
-                    buttonText = stringResource(R.string.settings).takeIf { consolidation == null },
-                    onAction = onOpenSettings,
                     icon = HugeIcons.Brain02,
                 )
             }
-        }
-        return
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (consolidation != null) {
-            MemoryConsolidationSection(
-                status = consolidation,
-                onOrganize = onOrganizeMemory,
-            )
-        }
-
-        memoryGroups.fastForEach { (directory, files) ->
-            CardGroup(
-                title = { Text(memorySectionTitle(directory)) },
-            ) {
-                files.fastForEach { memory ->
-                    item(
-                        onClick = { onOpenMemory(memory.path) },
-                        trailingContent = {
-                            ItemActionMenu(
-                                actions = listOf(
-                                    ItemAction(
-                                        text = stringResource(R.string.delete),
-                                        icon = HugeIcons.Delete01,
-                                        destructive = true,
-                                        onClick = { pendingDeleteMemory = memory },
-                                    ),
-                                )
-                            )
-                        },
-                        headlineContent = {
-                            Text(
-                                text = memory.title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        supportingContent = {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                if (memory.description.isNotEmpty()) {
+        } else {
+            memoryGroups.fastForEach { (directory, files) ->
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    CardGroup(
+                        title = { Text(memorySectionTitle(directory)) },
+                    ) {
+                        files.fastForEach { memory ->
+                            item(
+                                onClick = { onOpenMemory(memory.path) },
+                                trailingContent = {
+                                    ItemActionMenu(
+                                        actions = listOf(
+                                            ItemAction(
+                                                text = stringResource(R.string.delete),
+                                                icon = HugeIcons.Delete01,
+                                                destructive = true,
+                                                onClick = { pendingDeleteMemory = memory },
+                                            ),
+                                        )
+                                    )
+                                },
+                                headlineContent = {
                                     Text(
-                                        text = memory.description,
+                                        text = memory.title,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                }
-                                Text(
-                                    text = stringResource(
-                                        R.string.assistant_page_memory_updated_at,
-                                        relativeTimeOf(memory.updatedAt),
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.outline,
-                                )
-                            }
-                        },
-                    )
+                                },
+                                supportingContent = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        if (memory.description.isNotEmpty()) {
+                                            Text(
+                                                text = memory.description,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(
+                                                R.string.assistant_page_memory_updated_at,
+                                                relativeTimeOf(memory.updatedAt),
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.outline,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
+
+        TimeReminderCard(
+            assistant = assistant,
+            editable = editable,
+            onUpdateAssistant = onUpdateAssistant,
+        )
+    }
+
+    ModelListSheet(embeddingModel) { model ->
+        onUpdateAssistant(assistant.copy(memoryEmbeddingModelId = model.id))
     }
 
     RikkaConfirmDialog(
@@ -420,6 +368,87 @@ private fun MemoryFilesTab(
             )
         }
     )
+}
+
+@Composable
+private fun TimeReminderCard(
+    assistant: Assistant,
+    editable: Boolean,
+    onUpdateAssistant: (Assistant) -> Unit,
+) {
+    var showIntervalDialog by remember(assistant.id) { mutableStateOf(false) }
+    var intervalInput by remember(assistant.id) { mutableStateOf("") }
+
+    if (showIntervalDialog) {
+        val interval = intervalInput.toIntOrNull()?.takeIf { it > 0 }
+        AlertDialog(
+            onDismissRequest = { showIntervalDialog = false },
+            title = { Text(stringResource(R.string.assistant_page_time_reminder_interval)) },
+            text = {
+                TextField(
+                    value = intervalInput,
+                    onValueChange = { intervalInput = it },
+                    label = { Text(stringResource(R.string.assistant_page_time_reminder_interval_label)) },
+                    supportingText = { Text(stringResource(R.string.assistant_page_time_reminder_interval_hint)) },
+                    isError = interval == null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = interval != null,
+                    onClick = {
+                        interval?.let {
+                            onUpdateAssistant(assistant.copy(timeReminderIntervalMinutes = it))
+                        }
+                        showIntervalDialog = false
+                    },
+                ) {
+                    Text(stringResource(R.string.assistant_page_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showIntervalDialog = false }) {
+                    Text(stringResource(R.string.assistant_page_cancel))
+                }
+            },
+        )
+    }
+
+    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+        CardGroup {
+            switchItem(
+                checked = assistant.enableTimeReminder,
+                enabled = editable,
+                onCheckedChange = { onUpdateAssistant(assistant.copy(enableTimeReminder = it)) },
+                supportingContent = { Text(stringResource(R.string.assistant_page_time_reminder_desc)) },
+                headlineContent = { Text(stringResource(R.string.assistant_page_time_reminder)) },
+            )
+            if (assistant.enableTimeReminder) {
+                item(
+                    headlineContent = { Text(stringResource(R.string.assistant_page_time_reminder_interval)) },
+                    supportingContent = { Text(stringResource(R.string.assistant_page_time_reminder_interval_desc)) },
+                    trailingContent = {
+                        Text(
+                            text = stringResource(
+                                R.string.assistant_page_time_reminder_interval_value,
+                                assistant.timeReminderIntervalMinutes
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    onClick = if (editable) {
+                        {
+                            intervalInput = assistant.timeReminderIntervalMinutes.toString()
+                            showIntervalDialog = true
+                        }
+                    } else null,
+                )
+            }
+        }
+    }
 }
 
 /** 后台整理的状态和手动入口 */

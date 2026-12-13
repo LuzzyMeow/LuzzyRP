@@ -217,8 +217,8 @@ internal fun ModelSelectorButton(
                 model?.modelId?.let {
                     AutoAIIcon(
                         it, Modifier
-                            .padding(end = 4.dp)
-                            .size(36.dp),
+                            .padding(end = 6.dp)
+                            .size(22.dp),
                         color = Color.Transparent
                     )
                 }
@@ -226,7 +226,7 @@ internal fun ModelSelectorButton(
                     text = model?.displayName ?: stringResource(R.string.model_list_select_model),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.labelMedium,
                 )
             }
             if (allowClear && model != null) {

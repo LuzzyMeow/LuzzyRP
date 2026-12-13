@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +36,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +67,8 @@ import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.UsageSource
 import me.rerere.rikkahub.data.db.dao.SourceUsage
+import me.rerere.rikkahub.data.ai.rtk.RtkStatsSnapshot
+import me.rerere.rikkahub.data.ai.compaction.CompactionStatsSnapshot
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceButtons
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceLabel
@@ -84,6 +91,8 @@ private const val RANKING_LIMIT = 8
 @Composable
 fun StatsPage(vm: StatsVM = koinViewModel()) {
     val stats by vm.stats.collectAsStateWithLifecycle()
+    val rtkStats by vm.rtkStats.collectAsStateWithLifecycle()
+    val compactionStats by vm.compactionStats.collectAsStateWithLifecycle()
     val usage by vm.usage.collectAsStateWithLifecycle()
     val range by vm.range.collectAsStateWithLifecycle()
 
@@ -96,10 +105,13 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
                 title = { Text(stringResource(R.string.stats_page_title)) },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
             )
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) { padding ->
         if (stats.isLoading) {
             Box(
@@ -125,6 +137,18 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
                 item {
                     StatsGrid(
                         stats = stats,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
+                item {
+                    RtkStatsCard(
+                        stats = rtkStats,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
+                item {
+                    ContextCompressionCard(
+                        stats = compactionStats,
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
@@ -794,4 +818,152 @@ private fun formatTokens(count: Long): String = when {
     count >= 1_000_000 -> "%.2fM".format(count / 1_000_000.0)
     count >= 1_000 -> "%.1fK".format(count / 1_000.0)
     else -> count.toString()
+}
+
+@Composable
+private fun RtkStatsCard(
+    stats: RtkStatsSnapshot,
+    modifier: Modifier = Modifier,
+) {
+    val ratio = if (stats.beforeBytes > 0) {
+        ((stats.beforeBytes - stats.afterBytes).toFloat() / stats.beforeBytes).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val animatedRatio by animateFloatAsState(
+        targetValue = ratio,
+        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+        label = "rtk-saved-ratio",
+    )
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.stats_page_tool_compression),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "↓ ${stats.savedTokens.toInt()} tok",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Text(
+                text = stringResource(
+                    R.string.stats_page_tool_compression_desc,
+                    stats.compressions,
+                    bytesLabel(stats.beforeBytes),
+                    bytesLabel(stats.afterBytes),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.stats_page_normal_memory_only),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(animatedRatio)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
+        }
+    }
+}
+
+private fun bytesLabel(value: Long): String = when {
+    value >= 1024L * 1024L -> "%.1f MB".format(value / (1024.0 * 1024.0))
+    value >= 1024L -> "%.1f KB".format(value / 1024.0)
+    else -> "$value B"
+}
+
+@Composable
+private fun ContextCompressionCard(
+    stats: CompactionStatsSnapshot,
+    modifier: Modifier = Modifier,
+) {
+    val ratio = if (stats.sourceChars > 0) {
+        ((stats.sourceChars - stats.summaryChars).toFloat() / stats.sourceChars).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val animatedRatio by animateFloatAsState(
+        targetValue = ratio,
+        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+        label = "context-saved-ratio",
+    )
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.stats_page_context_compression),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "↓ ${(ratio * 100).toInt()}%",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
+            Text(
+                text = stringResource(
+                    R.string.stats_page_context_compression_desc,
+                    stats.checkpoints,
+                    stats.archivedMessages,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (stats.sourceChars > 0) {
+                Text(
+                    text = "${formatCharCount(stats.sourceChars)} → ${formatCharCount(stats.summaryChars)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = stringResource(R.string.stats_page_normal_memory_only),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(animatedRatio)
+                        .background(MaterialTheme.colorScheme.tertiary),
+                )
+            }
+        }
+    }
+}
+
+private fun formatCharCount(value: Long): String = when {
+    value >= 1_000_000 -> "%.1fM".format(value / 1_000_000.0)
+    value >= 1_000 -> "%.1fK".format(value / 1_000.0)
+    else -> value.toString()
 }

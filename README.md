@@ -20,7 +20,7 @@
 | :-- | :-- | :-- |
 | 是什么 | [RP-Hub](https://github.com/STA1N156/RP-Hub) 网页前端的 Android 封装 | 在 [RikkaHub](https://github.com/rikkahub/rikkahub) 上改出来的原生应用 |
 | 界面 | RP-Hub 原样，WebView 渲染 | Jetpack Compose |
-| 当前版本 | `2.0.6.8` | `1.0.47` |
+| 当前源码版本 | `2.0.6.8` | `1.1.18` |
 | 包名 | `com.luzzymeow.luzzyrp` | `com.luzzymeow.luzzyrp.rikkahub` |
 | 源码 | 仓库根目录 | [`rikkahub/`](rikkahub) |
 
@@ -42,16 +42,18 @@ RP-Hub 2.0.6 的前端整份打包进 APK，界面和逻辑都由它负责。Kot
 
 ## LuzzyRi
 
-保留了 RikkaHub 的模型、供应商、MCP 和工具系统，聊天部分按角色扮演重新做过：
+LuzzyRi 1.1.19（127）修复 Craft 与工作区在线资源的国内可用性：工具/Python 下载移除已跳转到停靠页的 `gh-proxy.net`，并对每个镜像做 SHA-256 校验后才接受；更新清单改为四个国内镜像优先、GitHub 直连兜底；Python 运行时固定官方校验值；Ubuntu Rootfs 增加清华、中科大、阿里云、南大镜像回退。1.1.18 的逐页 Studio 主题与负圆角崩溃修复保持不变。
 
 - 导入酒馆 PNG / JSON 角色卡，卡里的世界书一起导入，插入顺序和常驻开关都保留，只绑定这张卡
 - 消息里的 `div` / HTML 面板直接渲染，`<img="表情名">` 会换成卡内对应的图片
-- 记忆沿用 RP-Hub 的做法：逐轮总结，配合向量模型召回，每个会话单独记
+- 记忆沿用 RP-Hub 的做法：逐轮总结，配合向量模型召回（相似度 ≥ 0.6 才用，按相似度取前 10 条，不够就少给），每个会话单独记
 - 角色头像可以当聊天背景，头像位置能调
 - 开场白里的 `{{user}}` / `{{char}}` 显示时替换成真实名字
-- 引号、括号里的对白高亮，背景偏橙时自动换成紫色
+- 引号、括号里的对白支持高亮，括号颜色遵循已保存的设置
 - 搜索默认用 Anysearch；工具调用可以设成「强制」
-- 设置 → 数据设置 → 配置迁移，能直接扫描本机的 LuzzyRP 和 RikkaHub 数据导入，不用先去另一边导出
+- 工作 → Craft 可安装 Python、WordCraft、GridCraft、PdfCraft、DeckCraft、PhotoCraft、FilmCraft、SoundCraft，支持检查更新与失败回滚
+- 工作区和聊天附件里的 PDF、Office、表格、Markdown/HTML、图片、音频、视频直接在应用内预览
+- 设置 → 迁移，可读取本机的 LuzzyRP 和 RikkaHub 数据或选择备份文件
 
 ## 安装
 

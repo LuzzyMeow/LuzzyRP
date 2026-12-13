@@ -3,7 +3,6 @@ package me.rerere.rikkahub.data.model
 import android.annotation.SuppressLint
 import android.os.Environment
 import kotlinx.serialization.Serializable
-import java.nio.file.Paths
 
 /**
  * 挂载进本地工作区 Rootfs 的共享存储目录, 以 JSON 列表存在 workspaces.storage_mounts 列。
@@ -32,6 +31,18 @@ private const val STORAGE_ROOT = "/storage"
 @SuppressLint("SdCardPath")
 private val SHARED_STORAGE_ALIASES = listOf("/sdcard", "/mnt/sdcard", "/storage/self/primary")
 
+private fun normalizePosixPath(path: String): String {
+    val segments = ArrayDeque<String>()
+    path.split('/').filter { it.isNotEmpty() }.forEach { segment ->
+        when (segment) {
+            "." -> Unit
+            ".." -> if (segments.isNotEmpty()) segments.removeLast()
+            else -> segments.addLast(segment)
+        }
+    }
+    return "/" + segments.joinToString("/")
+}
+
 /**
  * 规范化用户填写的路径, 只允许 /storage 下的目录 (内部共享存储或外置 SD 卡);
  * /sdcard 等别名换成 [sharedRoot] (即 [sharedStorageRoot])。不合法时抛出 [IllegalArgumentException]。
@@ -41,7 +52,7 @@ fun normalizeStorageMountPath(input: String, sharedRoot: String = sharedStorageR
     if (!trimmed.startsWith("/")) {
         throw InvalidStorageMountPathException(InvalidStorageMountPathException.Reason.NOT_ABSOLUTE, input)
     }
-    val normalized = Paths.get(trimmed).normalize().toString().trimEnd('/').ifEmpty { "/" }
+    val normalized = normalizePosixPath(trimmed)
     val resolved = SHARED_STORAGE_ALIASES.firstNotNullOfOrNull { alias ->
         when {
             normalized == alias -> sharedRoot

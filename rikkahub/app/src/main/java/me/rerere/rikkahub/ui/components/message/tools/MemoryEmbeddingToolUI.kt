@@ -36,7 +36,11 @@ object MemoryEmbeddingToolUI : ToolUIRenderer {
 
     @Composable
     override fun title(context: ToolUIContext): String =
-        stringResource(R.string.luzzy_memory_embedding_title)
+        if (context.arguments.string("mode") == "files") {
+            stringResource(R.string.luzzy_memory_recall_title)
+        } else {
+            stringResource(R.string.luzzy_memory_embedding_title)
+        }
 
     override fun hasSummary(context: ToolUIContext): Boolean = true
 
@@ -123,6 +127,7 @@ object MemoryEmbeddingToolUI : ToolUIRenderer {
                 )
                 results.forEach { element ->
                     val item = element as? JsonObject ?: return@forEach
+                    val filePath = item.string("path")
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.large,
@@ -132,47 +137,71 @@ object MemoryEmbeddingToolUI : ToolUIRenderer {
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            val turnStart = item.int("turn_start")
-                            val turnEnd = item.int("turn_end")
-                            val number = item.int("memory_no")
-                            val similarity = item.double("similarity") * 100.0
-                            Text(
-                                text = buildString {
-                                    append("M").append(number)
-                                    append(" · ")
-                                    append(
-                                        if (turnStart == turnEnd) {
-                                            stringResource(R.string.luzzy_memory_turn_single, turnStart)
-                                        } else {
-                                            stringResource(R.string.luzzy_memory_turn_range, turnStart, turnEnd)
-                                        }
-                                    )
-                                    append(" · ")
-                                    append(
-                                        stringResource(
-                                            R.string.luzzy_memory_embedding_similarity,
-                                            String.format(java.util.Locale.US, "%.1f", similarity),
+                            if (!filePath.isNullOrBlank()) {
+                                val similarity = item.double("similarity") * 100.0
+                                Text(
+                                    text = buildString {
+                                        append(item.string("title").orEmpty().ifBlank { filePath })
+                                        append(" · ")
+                                        append(filePath)
+                                        append(" · ")
+                                        append(
+                                            stringResource(
+                                                R.string.luzzy_memory_embedding_similarity,
+                                                String.format(java.util.Locale.US, "%.1f", similarity),
+                                            )
                                         )
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = item.string("summary").orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            } else {
+                                val turnStart = item.int("turn_start")
+                                val turnEnd = item.int("turn_end")
+                                val number = item.int("memory_no")
+                                val similarity = item.double("similarity") * 100.0
+                                Text(
+                                    text = buildString {
+                                        append("M").append(number)
+                                        append(" · ")
+                                        append(
+                                            if (turnStart == turnEnd) {
+                                                stringResource(R.string.luzzy_memory_turn_single, turnStart)
+                                            } else {
+                                                stringResource(R.string.luzzy_memory_turn_range, turnStart, turnEnd)
+                                            }
+                                        )
+                                        append(" · ")
+                                        append(
+                                            stringResource(
+                                                R.string.luzzy_memory_embedding_similarity,
+                                                String.format(java.util.Locale.US, "%.1f", similarity),
+                                            )
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = item.string("summary").orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                item.string("source_user").orEmpty().takeIf { it.isNotBlank() }?.let {
+                                    MemoryDetailSection(
+                                        label = stringResource(R.string.luzzy_memory_source_user),
+                                        value = it.toReadableSourceText(),
                                     )
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                text = item.string("summary").orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            item.string("source_user").orEmpty().takeIf { it.isNotBlank() }?.let {
-                                MemoryDetailSection(
-                                    label = stringResource(R.string.luzzy_memory_source_user),
-                                    value = it.toReadableSourceText(),
-                                )
-                            }
-                            item.string("source_assistant").orEmpty().takeIf { it.isNotBlank() }?.let {
-                                MemoryDetailSection(
-                                    label = stringResource(R.string.luzzy_memory_source_assistant),
-                                    value = it.toReadableSourceText(),
-                                )
+                                }
+                                item.string("source_assistant").orEmpty().takeIf { it.isNotBlank() }?.let {
+                                    MemoryDetailSection(
+                                        label = stringResource(R.string.luzzy_memory_source_assistant),
+                                        value = it.toReadableSourceText(),
+                                    )
+                                }
                             }
                         }
                     }

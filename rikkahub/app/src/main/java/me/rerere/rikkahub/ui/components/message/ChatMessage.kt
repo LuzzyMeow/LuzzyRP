@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -37,6 +40,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -50,6 +54,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -66,9 +71,14 @@ import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastForEachIndexed
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
@@ -87,7 +97,10 @@ import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.model.RpMemoryEntry
 import me.rerere.rikkahub.data.model.replaceRegexes
+import me.rerere.rikkahub.data.ai.tools.PRESENT_FILE_TOOL_NAME
 import me.rerere.rikkahub.data.ai.tools.SHOW_IMAGE_TOOL_NAME
+import me.rerere.rikkahub.ui.components.richtext.LocalUiScriptRevision
+import me.rerere.rikkahub.ui.components.richtext.LocalUiScriptTransform
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.richtext.RichTextContent
 import me.rerere.rikkahub.ui.components.richtext.SelectableContent
@@ -100,6 +113,11 @@ import me.rerere.rikkahub.ui.components.ui.Favicon
 import me.rerere.rikkahub.ui.components.ui.FaviconRow
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.modifier.shimmer
+import me.rerere.rikkahub.ui.pages.preview.PreviewRepository
+import me.rerere.rikkahub.ui.pages.preview.openChatPreview
+import me.rerere.rikkahub.data.repository.WorkspaceRepository
+import org.koin.compose.koinInject
+import kotlinx.coroutines.launch
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalWorkspaceId
 import me.rerere.rikkahub.ui.theme.LocalChatFontFamily
@@ -168,7 +186,7 @@ internal fun splitCardImageParts(
             if (url.isNullOrBlank()) {
                 add(UIMessagePart.Text(match.value))
             } else {
-                add(UIMessagePart.Image(url))
+                add(UIMessagePart.Image(url, cardImageNameMetadata(name)))
             }
             cursor = match.range.last + 1
         }
@@ -177,6 +195,17 @@ internal fun splitCardImageParts(
     }
     return parts.ifEmpty { null }
 }
+
+private const val CARD_IMAGE_NAME_KEY = "cardImageName"
+
+/** 拆成 Image part 后仍要能还原原文的占位符名，UI 脚本按整条消息处理时缺了它就丢图片 */
+internal fun cardImageNameMetadata(name: String): JsonObject =
+    buildJsonObject { put(CARD_IMAGE_NAME_KEY, name) }
+
+internal fun cardImageNameOf(part: UIMessagePart.Image, imageAssets: Map<String, String>): String? =
+    (part.metadata?.get(CARD_IMAGE_NAME_KEY) as? JsonPrimitive)?.contentOrNull
+        ?.takeIf { it.isNotBlank() }
+        ?: imageAssets.entries.firstOrNull { it.value == part.url }?.key
 
 internal fun splitCardImagePartsAcrossHtml(
     text: String,
@@ -205,6 +234,49 @@ internal fun splitCardImagePartsAcrossHtml(
         }
     }
     return parts.ifEmpty { null }
+}
+
+private val SCRIPT_IMAGE_TOKEN_REGEX =
+    Regex("<img\\s*=\\s*\"([^\"]+)\"\\s*/?>|\u0000(\\d+)\u0000", RegexOption.IGNORE_CASE)
+
+/** 整条消息合并后再拆回 parts：命名图片按 imageAssets 还原，未命名的按下标原位放回原 part */
+internal fun splitUiScriptParts(
+    text: String,
+    images: List<UIMessagePart.Image>,
+    imageAssets: Map<String, String>,
+    fallbackImage: String?,
+): List<UIMessagePart> {
+    val parts = buildList {
+        splitRichSegments(text).forEach { segment ->
+            val html = segment.html
+            if (html != null) {
+                add(UIMessagePart.Text(html))
+                return@forEach
+            }
+            val markdown = segment.markdown.orEmpty()
+            var cursor = 0
+            SCRIPT_IMAGE_TOKEN_REGEX.findAll(markdown).forEach { match ->
+                val before = markdown.substring(cursor, match.range.first)
+                if (before.isNotEmpty()) add(UIMessagePart.Text(before))
+                val name = match.groups[1]?.value
+                if (name != null) {
+                    val url = imageAssets[name] ?: fallbackImage
+                    if (url.isNullOrBlank()) {
+                        add(UIMessagePart.Text(match.value))
+                    } else {
+                        add(UIMessagePart.Image(url, cardImageNameMetadata(name)))
+                    }
+                } else {
+                    val image = match.groups[2]?.value?.toIntOrNull()?.let(images::getOrNull)
+                    if (image != null) add(image) else add(UIMessagePart.Text(match.value))
+                }
+                cursor = match.range.last + 1
+            }
+            val tail = markdown.substring(cursor)
+            if (tail.isNotEmpty()) add(UIMessagePart.Text(tail))
+        }
+    }
+    return parts.ifEmpty { listOf(UIMessagePart.Text(text)) }
 }
 
 private fun Assistant?.cardImageFallback(): String? =
@@ -317,9 +389,10 @@ fun ChatMessage(
         }
     }
     val chatFontFamily = LocalChatFontFamily.current ?: rememberChatFontFamily(settings)
-    val textStyle = LocalTextStyle.current.copy(
-        fontSize = LocalTextStyle.current.fontSize * settings.fontSizeRatio,
-        lineHeight = LocalTextStyle.current.lineHeight * settings.fontSizeRatio,
+    val readingStyle = MaterialTheme.typography.bodyLarge
+    val textStyle = readingStyle.copy(
+        fontSize = readingStyle.fontSize * settings.fontSizeRatio,
+        lineHeight = readingStyle.lineHeight * settings.fontSizeRatio,
         fontFamily = chatFontFamily
     )
     var showActionsSheet by remember { mutableStateOf(false) }
@@ -333,7 +406,7 @@ fun ChatMessage(
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = if (message.role == MessageRole.USER) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (!message.parts.isEmptyUIMessage()) {
             Row(
@@ -364,10 +437,11 @@ fun ChatMessage(
             MessagePartsBlock(
                 assistant = assistant,
                 role = message.role,
+                model = model,
+                messageId = node.id.toString(),
                 parts = message.parts,
                 annotations = message.annotations,
                 loading = loading,
-                model = model,
                 onToolApproval = onToolApproval,
                 onToolAnswer = onToolAnswer,
                 onUserMessageClick = if (message.role == MessageRole.USER) onEdit else null,
@@ -501,6 +575,7 @@ private fun MessagePartsBlock(
     assistant: Assistant?,
     role: MessageRole,
     model: Model?,
+    messageId: String,
     parts: List<UIMessagePart>,
     annotations: List<UIMessageAnnotation>,
     loading: Boolean,
@@ -514,12 +589,20 @@ private fun MessagePartsBlock(
     onClickMemory: (List<Int>) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val navController = LocalNavController.current
+    val workspaceRepository = koinInject<WorkspaceRepository>()
+    val previewRepository = remember(context, workspaceRepository) { PreviewRepository(context, workspaceRepository) }
+    val previewScope = rememberCoroutineScope()
+    fun openPreview(url: String, name: String, mime: String) {
+        previewScope.launch { context.openChatPreview(navController, previewRepository, url, name, mime) }
+    }
     // 消息输出HapticFeedback
     val hapticFeedback = LocalHapticFeedback.current
     val settings = LocalSettings.current
     val partsState by rememberUpdatedState(parts)
     val displayUserName = settings.displaySetting.userNickname.ifBlank { "user" }
     val displayCharName = assistant?.name?.ifBlank { "assistant" } ?: "assistant"
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
 
     val handleClickCitation: (String) -> Unit = remember {
         handler@{ citationId ->
@@ -569,18 +652,66 @@ private fun MessagePartsBlock(
             }
 
             expanded.flatMap { item ->
-                if (item is UIMessagePart.Tool &&
-                    item.toolName == SHOW_IMAGE_TOOL_NAME &&
-                    item.isExecuted
-                ) {
-                    listOf(item) + item.output.filterIsInstance<UIMessagePart.Image>()
+                if (item is UIMessagePart.Tool && item.isExecuted) {
+                    when (item.toolName) {
+                        SHOW_IMAGE_TOOL_NAME -> listOf(item) + item.output.filterIsInstance<UIMessagePart.Image>()
+                        PRESENT_FILE_TOOL_NAME -> listOf(item) + item.output.filterIsInstance<UIMessagePart.Document>()
+                        else -> listOf(item)
+                    }
                 } else {
                     listOf(item)
                 }
             }
         }
     }
-    val groupedParts = remember(displayParts) { displayParts.groupMessageParts() }
+    // UI 脚本的 editdisplay（正则 + Lua）：RisuAI 按整条消息文本处理，跨 <img> 拆分的宏块必须合起来再跑
+    val uiScriptTransform = LocalUiScriptTransform.current
+    val uiScriptRevision = LocalUiScriptRevision.current
+    var scriptParts by remember(messageId) { mutableStateOf<List<UIMessagePart>?>(null) }
+    LaunchedEffect(displayParts, uiScriptRevision, uiScriptTransform) {
+        val transform = uiScriptTransform ?: run {
+            scriptParts = null
+            return@LaunchedEffect
+        }
+        val scriptImages = displayParts.filterIsInstance<UIMessagePart.Image>()
+        if (displayParts.any { it !is UIMessagePart.Text && it !is UIMessagePart.Image }) {
+            // 带工具/音视频等 part 时无法安全合并，逐段处理
+            scriptParts = displayParts.map { item ->
+                if (item is UIMessagePart.Text) {
+                    UIMessagePart.Text(transform(messageId, item.text), item.metadata)
+                } else {
+                    item
+                }
+            }
+            return@LaunchedEffect
+        }
+        var imageIndex = 0
+        val merged = buildString {
+            displayParts.forEach { item ->
+                when (item) {
+                    is UIMessagePart.Text -> append(item.text)
+                    is UIMessagePart.Image -> {
+                        val name = cardImageNameOf(item, cardImageAssets)
+                        if (name != null) {
+                            append("<img=\"" + name + "\">")
+                        } else {
+                            append('\u0000').append(imageIndex).append('\u0000')
+                        }
+                        imageIndex++
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        val transformed = transform(messageId, merged)
+        scriptParts = if (transformed == merged) {
+            null
+        } else {
+            splitUiScriptParts(transformed, scriptImages, cardImageAssets, cardImageFallback)
+        }
+    }
+    val renderParts = scriptParts ?: displayParts
+    val groupedParts = remember(renderParts) { renderParts.groupMessageParts() }
     groupedParts.fastForEach { block ->
         when (block) {
             is MessagePartBlock.ThinkingBlock -> {
@@ -643,6 +774,38 @@ private fun MessagePartsBlock(
                 spec?.let { ChartCard(spec = it) }
             }
 
+            is MessagePartBlock.ImageGroupBlock -> key(block.index) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    block.images.forEach { image ->
+                        val isImageLoading =
+                            image.url.isBlank() || image.url.matches(Regex("^data:image/[^;]*;base64,\\s*$"))
+                        if (isImageLoading) {
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(MaterialTheme.shapes.large)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .shimmer(isLoading = true)
+                            )
+                        } else {
+                            ZoomableAsyncImage(
+                                model = image.url,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.large)
+                                    .height(if (role == MessageRole.ASSISTANT) 220.dp else 72.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
             is MessagePartBlock.ContentBlock -> key(block.index) {
                 when (val part = block.part) {
                     is UIMessagePart.Text -> {
@@ -656,6 +819,8 @@ private fun MessagePartsBlock(
                                     onClick = { onUserMessageClick?.invoke() },
                                     // 用户气泡不占满整行，和助手的回复错开
                                     modifier = Modifier
+                                        // 上限先算，宽度不含这 24dp 偏移，避免气泡整体超出屏幕
+                                        .widthIn(max = (screenWidthDp * 0.82f).dp)
                                         .padding(start = 24.dp)
                                         .animateContentSize(),
                                 ) {
@@ -668,6 +833,7 @@ private fun MessagePartsBlock(
                                             scope = AssistantAffectScope.USER,
                                             visual = true,
                                         ),
+                                        interactive = true,
                                         onClickCitation = handleClickCitation
                                     )
                                 }
@@ -697,11 +863,14 @@ private fun MessagePartsBlock(
                                                 ChatMessageBubble(
                                                     role = role,
                                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.displaySetting.bubbleOpacity),
-                                                    modifier = Modifier.animateContentSize(),
+                                                    modifier = Modifier
+                                                        .widthIn(max = (screenWidthDp * 0.9f).dp)
+                                                        .animateContentSize(),
                                                 ) {
                                                     RichTextContent(
                                                         content = paragraph,
                                                         streaming = streamingText && index == paragraphs.lastIndex,
+                                                        interactive = true,
                                                         onClickCitation = handleClickCitation,
                                                         memoryLabels = memoryLabels,
                                                         memoryCitationsEnabled = memoryCitationsEnabled,
@@ -723,6 +892,7 @@ private fun MessagePartsBlock(
                                                 visual = true,
                                             ),
                                         streaming = streamingText,
+                                        interactive = true,
                                         onClickCitation = handleClickCitation,
                                         memoryLabels = memoryLabels,
                                         memoryCitationsEnabled = memoryCitationsEnabled,
@@ -744,14 +914,14 @@ private fun MessagePartsBlock(
                     is UIMessagePart.Video -> {
                         ChatMessageMediaTile(
                             icon = HugeIcons.Video01,
-                            onClick = { context.openLocalFile(part.url) },
+                            onClick = { openPreview(part.url, part.url.substringAfterLast('/'), "video/*") },
                         )
                     }
 
                     is UIMessagePart.Audio -> {
                         ChatMessageMediaTile(
                             icon = HugeIcons.MusicNote03,
-                            onClick = { context.openLocalFile(part.url) },
+                            onClick = { openPreview(part.url, part.url.substringAfterLast('/'), "audio/*") },
                         )
                     }
 
@@ -788,7 +958,7 @@ private fun MessagePartsBlock(
                     is UIMessagePart.Document -> {
                         ChatMessageFileChip(
                             text = part.fileName,
-                            onClick = { context.openLocalFile(part.url) },
+                            onClick = { openPreview(part.url, part.fileName, part.mime) },
                             icon = {
                                 when (part.mime) {
                                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> {
@@ -833,8 +1003,8 @@ private fun MessagePartsBlock(
     }
 }
 
-private val BubbleCorner = 24.dp
-private val BubbleTailCorner = 6.dp
+private val BubbleCorner = 20.dp
+private val BubbleTailCorner = 7.dp
 private val BubblePressedCorner = 12.dp
 
 /**

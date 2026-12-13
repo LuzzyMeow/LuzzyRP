@@ -3,6 +3,7 @@ package me.rerere.rikkahub.data.model
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.computeRpMemoryCompression
+import me.rerere.rikkahub.data.ai.RP_MEMORY_RECALL_LIMIT
 import me.rerere.rikkahub.data.ai.compactRpMemoryMessages
 import me.rerere.rikkahub.utils.JsonInstant
 import org.junit.Assert.assertEquals
@@ -279,5 +280,51 @@ class RpMemoryTest {
         val result = output["results"]!!.jsonArray.single().jsonObject
         assertFalse(result["source_user"] == null)
         assertFalse(result["source_assistant"] == null)
+    }
+
+    @Test
+    fun ranksRecallsBySimilarityAndDropsWeakMatches() {
+        val entries = (1..12).map { index ->
+            RpMemoryEntry(
+                assistantId = "a$index",
+                conversationId = "c",
+                memoryNo = index,
+                turn = index,
+                summary = "s$index",
+            )
+        }
+        val scores = listOf(0.95f, 0.91f, 0.87f, 0.83f, 0.79f, 0.75f, 0.71f, 0.67f, 0.63f, 0.59f, 0.55f, 0.51f)
+        val candidates = entries.zip(scores) { entry, score -> RpMemoryRecall(entry, score) }
+
+        val ranked = rankRpMemoryRecalls(
+            candidates = candidates,
+            limit = RP_MEMORY_RECALL_LIMIT,
+            minSimilarity = 0.6f,
+        )
+
+        assertEquals(listOf(0.95f, 0.91f, 0.87f, 0.83f, 0.79f, 0.75f, 0.71f, 0.67f, 0.63f), ranked.map { it.score })
+        assertTrue(ranked.all { it.score >= 0.6f })
+        assertEquals(9, ranked.size)
+    }
+
+    @Test
+    fun keepsOnlyTopTenWhenEveryCandidateQualifies() {
+        val candidates = (1..15).map { index ->
+            RpMemoryRecall(
+                entry = RpMemoryEntry(
+                    assistantId = "a$index",
+                    conversationId = "c",
+                    memoryNo = index,
+                    turn = index,
+                    summary = "s$index",
+                ),
+                score = 0.9f + index / 1000f,
+            )
+        }
+
+        val ranked = rankRpMemoryRecalls(candidates, RP_MEMORY_RECALL_LIMIT, 0.6f)
+
+        assertEquals(RP_MEMORY_RECALL_LIMIT, ranked.size)
+        assertEquals(ranked.map { it.score }.sortedDescending(), ranked.map { it.score })
     }
 }

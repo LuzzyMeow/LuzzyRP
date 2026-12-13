@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,12 +47,14 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.CheckList
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.GlobalSearch
+import me.rerere.hugeicons.stroke.MessageAdd01
 import me.rerere.hugeicons.stroke.Pin
 import me.rerere.hugeicons.stroke.PinOff
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.components.ui.StudioDestination
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.utils.navigateToChatPage
 import me.rerere.rikkahub.utils.plus
@@ -150,6 +151,17 @@ fun HistoryPage(vm: HistoryVM = koinViewModel()) {
             contentPadding = contentPadding + PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (conversations.isEmpty()) {
+                item("empty-history") {
+                    StudioDestination(
+                        icon = HugeIcons.MessageAdd01,
+                        title = stringResource(R.string.chat_page_new_chat),
+                        description = stringResource(R.string.studio_empty_history),
+                        onClick = { navigateToChatPage(navController) },
+                        emphasized = true,
+                    )
+                }
+            }
             items(conversations, key = { it.id }) { conversation ->
                 val selected = selectedIds
                 ConversationItem(
@@ -278,10 +290,9 @@ private fun ConversationItem(
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
 ) {
-    val shape = RoundedCornerShape(25)
+    val shape = MaterialTheme.shapes.large
     Surface(
-        tonalElevation = 2.dp,
-        color = if (selected == true) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+        color = if (selected == true) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
         shape = shape,
         modifier = modifier
             .clip(shape)

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -26,6 +27,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.AUTO_COMPRESS_THRESHOLD_RANGE
 import me.rerere.rikkahub.data.datastore.BackgroundEffectType
 import me.rerere.rikkahub.data.datastore.DisplaySetting
+import me.rerere.rikkahub.data.model.LuzzyRpPresets
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupValue
@@ -34,6 +36,7 @@ import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceLabel
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
+import me.rerere.rikkahub.ui.pages.chat.UserSettingsDialog
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -43,6 +46,7 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
     var ttsPlaybackSpeed by remember(settings.defaultTTSPlaybackSpeed) {
         mutableFloatStateOf(settings.defaultTTSPlaybackSpeed)
     }
+    var showUserSettings by remember { mutableStateOf(false) }
 
     fun updateDisplaySetting(setting: DisplaySetting) {
         displaySetting = setting
@@ -61,11 +65,14 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                     BackButton()
                 },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                )
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor
+        containerColor = MaterialTheme.colorScheme.surface
     ) { contentPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -138,6 +145,12 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                         onCheckedChange = { updateDisplaySetting(displaySetting.copy(enableAutoScroll = it)) },
                         supportingContent = { Text(stringResource(R.string.setting_display_page_enable_auto_scroll_desc)) },
                         headlineContent = { Text(stringResource(R.string.setting_display_page_enable_auto_scroll_title)) },
+                    )
+                    switchItem(
+                        checked = displaySetting.swipeToConversationMap,
+                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(swipeToConversationMap = it)) },
+                        supportingContent = { Text(stringResource(R.string.studio_map_swipe_desc)) },
+                        headlineContent = { Text(stringResource(R.string.studio_map_swipe)) },
                     )
                 }
             }
@@ -290,5 +303,24 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                 }
             }
         }
+    }
+
+    if (showUserSettings) {
+        UserSettingsDialog(
+            settings = settings.displaySetting,
+            onDismiss = { showUserSettings = false },
+            onSave = { updated ->
+                vm.updateSettings { current ->
+                    current.copy(
+                        displaySetting = updated,
+                        modeInjections = LuzzyRpPresets.applyPerspective(
+                            current.modeInjections,
+                            updated.userNarrativePerspective,
+                        ),
+                    )
+                }
+                showUserSettings = false
+            },
+        )
     }
 }

@@ -340,7 +340,7 @@ private fun BackupFileItem(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = cardGroupItemShape(index, count),
-        color = CustomColors.listItemColors.containerColor,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp),

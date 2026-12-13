@@ -19,6 +19,8 @@ private val MEMORY_FORMAT_PROMPT = """
 
         - [stated] A fact the user stated directly
 
+    Every new [stated] line must be accompanied by its exact text and one or more E:conversation-uuid:node-uuid:message-uuid citations from the matching <new_turns> source message. Never cite assistant messages, recent context, or conversation_search results.
+
     Write the title, description, aliases and entries in the language the user used. The path is only an identifier and can stay a short English slug; the title is what the user reads, so a user who writes in Chinese should see 饮食, not Food.
 
     ## Layout (one topic per file)

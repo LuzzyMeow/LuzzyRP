@@ -61,6 +61,50 @@ class MemoryToolsTest {
     }
 
     @Test
+    fun `memory writes attribute only newly introduced stated facts`() = runBlocking {
+        val factDao = me.rerere.rikkahub.data.repository.FakeMemoryFactSourceDAO()
+        val repositoryWithSources = MemoryRepository(
+            me.rerere.rikkahub.data.repository.FakeMemoryDAO(),
+            factSources = me.rerere.rikkahub.data.repository.MemoryFactSourceRepository(factDao),
+        )
+        val callbackFacts = mutableListOf<List<me.rerere.rikkahub.data.model.MemoryFactEvidence>>()
+        val writeTool = buildMemoryTools(repositoryWithSources, "assistant") { _, _, _, facts ->
+            callbackFacts += facts
+        }.first { it.name == MemoryToolNames.WRITE }
+        val conversationId = kotlin.uuid.Uuid.random()
+        val nodeId = kotlin.uuid.Uuid.random()
+        val messageId = kotlin.uuid.Uuid.random()
+        val evidenceId = "E:$conversationId:$nodeId:$messageId"
+        val existing = "- [stated] Lives in Oslo"
+        val added = "- [stated] Works as a teacher"
+
+        writeTool.execute(buildJsonObject {
+            put("path", "/profile.md")
+            put("content", "$existing\n")
+            put("if_version", "new")
+        })
+        val version = repositoryWithSources.getFile("assistant", "/profile.md")!!.version
+        writeTool.execute(buildJsonObject {
+            put("path", "/profile.md")
+            put("content", "$existing\n$added\n")
+            put("if_version", version)
+            put("facts", buildJsonArray {
+                add(buildJsonObject {
+                    put("fact", existing)
+                    put("sources", buildJsonArray { add(evidenceId) })
+                })
+                add(buildJsonObject {
+                    put("fact", added)
+                    put("sources", buildJsonArray { add(evidenceId) })
+                })
+            })
+        })
+
+        assertEquals(listOf(added), callbackFacts.last().map { it.factText })
+        assertEquals("$existing\n$added\n", repositoryWithSources.getFile("assistant", "/profile.md")?.content)
+    }
+
+    @Test
     fun `memory_read accepts a single path string`() = runBlocking {
         repository.writeFile("assistant", "/profile.md", "- [stated] Name is Lin\n")
 

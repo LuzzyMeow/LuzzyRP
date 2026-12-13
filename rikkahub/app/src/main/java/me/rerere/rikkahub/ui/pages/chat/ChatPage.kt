@@ -3,6 +3,7 @@ package me.rerere.rikkahub.ui.pages.chat
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +22,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
@@ -58,8 +58,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import me.rerere.rikkahub.data.ai.uiscript.activeUiScriptsOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import me.rerere.ui.components.RikkaConfirmDialog
 import me.rerere.ui.toast.ToastType
 import dev.chrisbanes.haze.HazeState
@@ -112,6 +114,10 @@ import me.rerere.rikkahub.utils.base64Decode
 import me.rerere.rikkahub.utils.navigateToChatPage
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.data.ai.compaction.CompactionProfiles
+import me.rerere.rikkahub.data.ai.rtk.RtkStatsStore
+import kotlin.math.roundToInt
+import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
 
@@ -139,20 +145,18 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
     val errors by vm.errors.collectAsStateWithLifecycle()
     val memoryEntries by vm.memoryEntries.collectAsStateWithLifecycle()
     var showFirstUserSetup by rememberSaveable { mutableStateOf(false) }
-    var firstUserSetupChecked by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(
-        setting.init,
-        conversationLoaded,
-        setting.displaySetting.userNickname,
-    ) {
-        if (!firstUserSetupChecked &&
-            setting.init &&
-            conversationLoaded &&
-            setting.displaySetting.userNickname.isBlank()
-        ) {
-            firstUserSetupChecked = true
+    LaunchedEffect(setting.init, conversationLoaded) {
+        if (setting.init || !conversationLoaded) {
+            return@LaunchedEffect
+        }
+        if (!setting.displaySetting.userSetupShown) {
             showFirstUserSetup = true
+            vm.updateSettings { current ->
+                current.copy(
+                    displaySetting = current.displaySetting.copy(userSetupShown = true)
+                )
+            }
         }
     }
 
@@ -197,9 +201,13 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
     val startVoiceMode = rememberVoiceModeStarter(vm, setting)
 
     val inputState = vm.inputState
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        vm.flushDraft()
+    }
 
     // 初始化输入状态（处理传入的 files 和 text 参数）
     LaunchedEffect(files, text) {
+        if (!vm.consumeInitialContent()) return@LaunchedEffect
         if (files.isNotEmpty()) {
             val localFiles = filesManager.createChatFilesByContents(files)
             val contentTypes = files.mapNotNull { file ->
@@ -392,7 +400,9 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
             firstSetup = true,
             onDismiss = { showFirstUserSetup = false },
             onSave = { displaySetting ->
-                vm.updateSettings { it.copy(displaySetting = displaySetting) }
+                vm.updateSettings {
+                    it.copy(displaySetting = displaySetting.copy(userSetupShown = true))
+                }
                 showFirstUserSetup = false
             },
         )
@@ -487,18 +497,42 @@ private fun ChatPageContent(
         previewMode = false
     }
 
+    // 稳定标识只看启用集合，脚本内容变化不改变这个 key
+    val activeUiScriptIds = remember(setting.uiScripts, setting.uiScriptSettings, assistant.uiScriptIds) {
+        setting.activeUiScriptsOf(assistant).map { it.id }
+    }
+    val activeUiScripts = setting.uiScripts.filter { it.id in activeUiScriptIds }
     val chatBackgroundColor = rememberChatBackgroundColor(assistant)
+    UiScriptRuntime(
+        scripts = activeUiScripts,
+        settings = setting.uiScriptSettings,
+        conversation = conversation,
+        onSendText = { text ->
+            vm.handleMessageSend(listOf(UIMessagePart.Text(text)))
+        },
+        onAlert = { message -> toaster.show(message) },
+    ) {
     CompositionLocalProvider(LocalChatBackgroundColor provides chatBackgroundColor) {
         Surface(
             color = MaterialTheme.colorScheme.background,
             modifier = Modifier.fillMaxSize()
         ) {
         AssistantBackground(setting = setting, modifier = Modifier.hazeSource(hazeState))
+        Crossfade(
+            targetState = activeUiScripts,
+            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+            label = "uiScriptBackground",
+        ) { scripts ->
+            if (scripts.isEmpty()) {
+                Box(Modifier.fillMaxSize())
+            } else {
+                UiScriptBackground(scripts = scripts, settings = setting.uiScriptSettings)
+            }
+        }
         Scaffold(
             topBar = {
                 TopBar(
                     settings = setting,
-                    assistant = assistant,
                     chatModel = currentChatModel,
                     conversation = conversation,
                     conversationLoaded = conversationLoaded,
@@ -531,6 +565,13 @@ private fun ChatPageContent(
                 )
             },
             bottomBar = {
+                val rtkStatsStore: RtkStatsStore = koinInject()
+                val rtkStats by rtkStatsStore.stats.collectAsStateWithLifecycle()
+                val conversationSavedTokens = if (CompactionProfiles.weaveEnabled(assistant.memoryMode)) {
+                    rtkStats.byConversation[conversation.id.toString()]?.savedTokens ?: 0.0
+                } else {
+                    0.0
+                }
                 val messageQueue by vm.messageQueue.collectAsStateWithLifecycle()
                 val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
                 val backgroundTasks by vm.backgroundTasks.collectAsStateWithLifecycle()
@@ -543,6 +584,7 @@ private fun ChatPageContent(
                     )
                 }
                 ChatInput(
+                    compressionSavedTokens = conversationSavedTokens.roundToInt(),
                     onStartVoiceMode = onStartVoiceMode,
                     voiceState = voiceState,
                     onStopVoiceMode = vm.voiceSession::stop,
@@ -600,7 +642,24 @@ private fun ChatPageContent(
             },
             containerColor = Color.Transparent,
         ) { innerPadding ->
-            if (conversationLoaded) {
+            val showStudio = conversationLoaded && conversation.messageNodes.isEmpty() &&
+                loadingJob == null && errors.isEmpty() && !previewMode
+            if (showStudio) {
+                ChatStudioHome(
+                    navController = navController,
+                    assistant = assistant,
+                    workspaceRepository = workspaceRepository,
+                    needsModelSetup = currentChatModel == null,
+                    modifier = Modifier.padding(innerPadding),
+                ) {
+                    if (assistant.allowConversationSystemPrompt) {
+                        ConversationSystemPromptButton(
+                            customSystemPrompt = conversation.customSystemPrompt,
+                            onSystemPromptChange = vm::updateConversationSystemPrompt,
+                        )
+                    }
+                }
+            } else if (conversationLoaded) {
             ChatList(
                 innerPadding = innerPadding,
                 conversation = visibleConversation,
@@ -716,6 +775,7 @@ private fun ChatPageContent(
 
         }
     }
+    }
 }
 
 @Composable
@@ -793,7 +853,6 @@ private fun ChatFilesPickerSheet(
 @Composable
 private fun TopBar(
     settings: Settings,
-    assistant: Assistant,
     chatModel: Model?,
     conversation: Conversation,
     conversationLoaded: Boolean,
@@ -830,7 +889,7 @@ private fun TopBar(
                             scope.launch { drawerState.open() }
                         }
                     ) {
-                        Icon(HugeIcons.Menu03, "Messages")
+                        Icon(HugeIcons.Menu03, stringResource(R.string.studio_sidebar_open))
                     }
                 }
             }
@@ -848,7 +907,6 @@ private fun TopBar(
                 color = Color.Transparent,
             ) {
                 Column {
-                    val provider = chatModel?.findProvider(providers = settings.providers, checkOverwrite = false)
                     Text(
                         text = if (conversationLoaded) {
                             conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) }
@@ -856,20 +914,16 @@ private fun TopBar(
                             stringResource(R.string.luzzy_chat_loading_conversation)
                         },
                         maxLines = 1,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.titleMedium,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (chatModel != null && provider != null) {
-                        Text(
-                            text = "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} / ${chatModel.displayName} (${provider.name})",
-                            overflow = TextOverflow.Ellipsis,
-                            maxLines = 1,
-                            color = LocalContentColor.current.copy(0.65f),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.sp,
-                            )
-                        )
-                    }
+                    Text(
+                        text = chatModel?.displayName?.let { "LuzzyRi · $it" } ?: stringResource(R.string.app_name),
+                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
         },
@@ -885,7 +939,7 @@ private fun TopBar(
                         onNewChat()
                     }
                 ) {
-                    Icon(HugeIcons.MessageAdd01, "New Message")
+                    Icon(HugeIcons.MessageAdd01, stringResource(R.string.chat_page_new_chat))
                 }
                 ChatPageMenu(
                     enabled = conversation.messageNodes.isNotEmpty(),

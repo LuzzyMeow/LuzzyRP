@@ -63,6 +63,13 @@ private fun uuid(
     set: Settings.(Uuid) -> Settings,
 ) = SettingsField(key, property, set, encode = { it.toString() }, decode = { Uuid.parse(it) })
 
+/** 可空 UUID：没设置时不存这个 key。 */
+private fun nullableUuid(
+    key: Preferences.Key<String>,
+    property: KProperty1<Settings, Uuid?>,
+    set: Settings.(Uuid?) -> Settings,
+) = SettingsField(key, property, set, encode = { it?.toString() }, decode = { Uuid.parse(it) })
+
 /** 存枚举名，认不出的值按 AUTO 处理。 */
 private fun reasoningLevel(
     key: Preferences.Key<String>,
@@ -89,7 +96,7 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         // 模型选择
         json(FAVORITE_MODELS, Settings::favoriteModels) { copy(favoriteModels = it) },
         uuid(SELECT_MODEL, Settings::chatModelId) { copy(chatModelId = it) },
-        uuid(FAST_MODEL, Settings::fastModelId) { copy(fastModelId = it) },
+        nullableUuid(FAST_MODEL, Settings::fastModelId) { copy(fastModelId = it) },
         reasoningLevel(FAST_MODEL_REASONING_LEVEL, Settings::fastModelReasoningLevel) {
             copy(fastModelReasoningLevel = it)
         },
@@ -105,7 +112,7 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
             copy(memoryModelReasoningLevel = it)
         },
         json(RP_MEMORY, Settings::rpMemory) { copy(rpMemory = it) },
-        uuid(TRANSLATE_MODEL, Settings::translateModeId) { copy(translateModeId = it) },
+        nullableUuid(TRANSLATE_MODEL, Settings::translateModeId) { copy(translateModeId = it) },
         plain(ENABLE_SUGGESTION, Settings::enableSuggestion) { copy(enableSuggestion = it) },
         uuid(IMAGE_GENERATION_MODEL, Settings::imageGenerationModelId) { copy(imageGenerationModelId = it) },
         plain(ENABLE_AUTO_TITLE, Settings::enableAutoTitle) { copy(enableAutoTitle = it) },
@@ -114,7 +121,7 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         plain(TRANSLATE_THINKING_BUDGET, Settings::translateThinkingBudget) { copy(translateThinkingBudget = it) },
         plain(TRANSLATE_TARGET_LANGUAGE, Settings::translateTargetLanguage) { copy(translateTargetLanguage = it) },
         plain(SUGGESTION_PROMPT, Settings::suggestionPrompt) { copy(suggestionPrompt = it) },
-        uuid(OCR_MODEL, Settings::ocrModelId) { copy(ocrModelId = it) },
+        nullableUuid(OCR_MODEL, Settings::ocrModelId) { copy(ocrModelId = it) },
         plain(OCR_PROMPT, Settings::ocrPrompt) { copy(ocrPrompt = it) },
 
         // 自动压缩
@@ -175,6 +182,10 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         json(LOREBOOKS, Settings::lorebooks) { copy(lorebooks = it) },
         json(QUICK_MESSAGES, Settings::quickMessages) { copy(quickMessages = it) },
 
+        // UI 脚本
+        json(UI_SCRIPTS, Settings::uiScripts) { copy(uiScripts = it) },
+        json(UI_SCRIPT_SETTINGS, Settings::uiScriptSettings) { copy(uiScriptSettings = it) },
+
         // 备份提醒
         json(BACKUP_REMINDER_CONFIG, Settings::backupReminderConfig) { copy(backupReminderConfig = it) },
 
@@ -186,12 +197,11 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
 /**
  * key 不存在时各字段的取值。
  *
- * 和 [Settings] 构造函数的默认值只有一处不同，沿用的是一直以来的读取行为：没选过的模型指向内置的自动模型。
+ * 和 [Settings] 构造函数的默认值只有聊天模型不同，沿用的是一直以来的读取行为：
+ * 没选过的聊天模型指向内置的自动模型；快速/翻译/OCR 为空表示跟随聊天模型。
  */
 private val MISSING_KEY_DEFAULTS = Settings(
     chatModelId = DEFAULT_AUTO_MODEL_ID,
-    fastModelId = DEFAULT_AUTO_MODEL_ID,
-    translateModeId = DEFAULT_AUTO_MODEL_ID,
 )
 
 /** 解码出的是盘上的原始值，还没有经过 [normalized]。 */

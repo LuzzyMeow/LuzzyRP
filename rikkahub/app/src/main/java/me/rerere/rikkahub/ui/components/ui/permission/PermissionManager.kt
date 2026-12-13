@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 @Composable
 fun PermissionManager(
     permissionState: PermissionState,
+    onRequestCancelled: () -> Unit = {},
     content: @Composable () -> Unit = {},
 ) {
     // 显示权限请求说明对话框
@@ -31,10 +32,12 @@ fun PermissionManager(
             },
             onCancel = {
                 permissionState.cancelPermissionRequest()
+                onRequestCancelled()
             },
             onOpenSettings = {
                 permissionState.openAppSettings()
                 permissionState.cancelPermissionRequest()
+                onRequestCancelled()
             }
         )
     }

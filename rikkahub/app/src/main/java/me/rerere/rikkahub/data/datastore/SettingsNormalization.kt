@@ -3,18 +3,23 @@ package me.rerere.rikkahub.data.datastore
 import me.rerere.ai.provider.ModelType
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.rikkahub.data.ai.tools.local.LocalToolOption
+import me.rerere.rikkahub.data.model.AssistantMemoryMode
+import me.rerere.rikkahub.data.model.Avatar
+import me.rerere.rikkahub.data.model.DefaultAssistant
 import me.rerere.rikkahub.data.model.LuzzyExtraPresets
 import me.rerere.rikkahub.data.model.LuzzyPresetRules
 import me.rerere.rikkahub.data.model.LuzzyRpPresets
+import me.rerere.rikkahub.data.model.NarrativePerspective
 import me.rerere.rikkahub.data.model.normalized
+import me.rerere.rikkahub.phoneuse.PhoneUseManager
 import me.rerere.search.SearchServiceOptions
 
 /** 读盘后和每次修改后都要过一遍，保证内存里的设置始终是规整的。 */
-internal fun Settings.normalized(): Settings =
-    withBuiltInDefaults().withoutInvalidReferences().withValuesInRange()
+internal fun Settings.normalized(phoneUseSupported: Boolean = PhoneUseManager.isSupported): Settings =
+    withBuiltInDefaults(phoneUseSupported).withoutInvalidReferences().withValuesInRange()
 
 // 补齐缺失的内置提供商/助手/TTS，内置提供商和推荐提供商的描述信息始终以代码里的为准
-internal fun Settings.withBuiltInDefaults(): Settings {
+internal fun Settings.withBuiltInDefaults(phoneUseSupported: Boolean = PhoneUseManager.isSupported): Settings {
     var providers = this.providers.ifEmpty { DEFAULT_PROVIDERS }.toMutableList()
     providers.removeAll { provider ->
         provider.id in LEGACY_DEFAULT_PROVIDER_IDS &&
@@ -45,7 +50,9 @@ internal fun Settings.withBuiltInDefaults(): Settings {
             else -> provider
         }
     }.toMutableList()
-    val assistants = this.assistants.filterNot { it.id in LEGACY_DEFAULT_ASSISTANT_IDS }
+    val assistants = this.assistants.filterNot {
+        it.id in LEGACY_DEFAULT_ASSISTANT_IDS && !it.isBuiltIn
+    }
     val filteredModeInjections = this.modeInjections
         .filterNot(LuzzyPresetRules::isRemoved)
     val hasLuzzyPresets = filteredModeInjections.any {
@@ -92,6 +99,36 @@ internal fun Settings.withBuiltInDefaults(): Settings {
             assistant
         }
     }
+    val defaultEmbeddingModelId = providers
+        .flatMap { it.models }
+        .firstOrNull { it.type == ModelType.EMBEDDING }
+        ?.id
+    val normalizedAssistants = assistantsWithLuzzyPresets.map { assistant ->
+        when {
+            assistant.isBuiltIn && DefaultAssistant.assetsReady ->
+                DefaultAssistant.applyFixed(
+                    assistant,
+                    defaultEmbeddingModelId,
+                    phoneUseSupported = phoneUseSupported,
+                )
+            // 旧角色在建卡时没有选过类别，保持 RP 并标记为已选定（默认助手仍需先补齐资源）
+            !assistant.isBuiltIn && !assistant.memoryModeChosen -> assistant.copy(
+                memoryMode = AssistantMemoryMode.RP,
+                memoryModeChosen = true,
+            )
+
+            !assistant.isBuiltIn && assistant.workspaceId?.toString() == DefaultAssistant.workspaceId ->
+                assistant.copy(workspaceId = null)
+
+            else -> assistant
+        }
+    }.map { assistant ->
+        if (assistant.isBuiltIn && !phoneUseSupported) {
+            assistant.copy(localTools = assistant.localTools - LocalToolOption.PhoneUse)
+        } else {
+            assistant
+        }
+    }.sortedByDescending { it.isBuiltIn }
     val replaceLegacyBingDefault = this.searchServices.size == 1 &&
         this.searchServices.single() is SearchServiceOptions.BingLocalOptions
     val searchServices = if (replaceLegacyBingDefault) {
@@ -105,15 +142,31 @@ internal fun Settings.withBuiltInDefaults(): Settings {
             ttsProviders.add(defaultTTSProvider.copyProvider())
         }
     }
+    // 升级前已经填过用户信息的，补上引导完成标记，不再弹首次设置
+    val normalizedDisplaySetting = displaySetting.migratedFirstSetupFlag()
     return copy(
+        displaySetting = normalizedDisplaySetting,
         providers = providers,
-        assistants = assistantsWithLuzzyPresets,
+        assistants = normalizedAssistants,
         ttsProviders = ttsProviders,
         modeInjections = modeInjections,
         searchServices = searchServices,
         searchServiceSelected = if (replaceLegacyBingDefault) 0 else searchServiceSelected,
     )
 }
+
+// 旧设置没有引导标记；填过任一项用户信息就视为已完成，升级后不再重复弹出
+private fun DisplaySetting.migratedFirstSetupFlag(): DisplaySetting {
+    if (userSetupShown || !hasUserProfile()) return this
+    return copy(userSetupShown = true)
+}
+
+private fun DisplaySetting.hasUserProfile(): Boolean =
+    userNickname.isNotBlank() ||
+        userAvatar != Avatar.Dummy ||
+        userPreferences.isNotBlank() ||
+        userDescription.isNotBlank() ||
+        userNarrativePerspective != NarrativePerspective.SECOND_PERSON
 
 // 去重并清理无效引用
 internal fun Settings.withoutInvalidReferences(): Settings {
@@ -122,6 +175,7 @@ internal fun Settings.withoutInvalidReferences(): Settings {
     val validModeInjectionIds = settings.modeInjections.map { it.id }.toSet()
     val validLorebookIds = settings.lorebooks.map { it.id }.toSet()
     val validQuickMessageIds = settings.quickMessages.map { it.id }.toSet()
+    val validUiScriptIds = settings.uiScripts.map { it.id }.toSet()
     val validModelIds by lazy { settings.providers.flatMap { it.models }.mapTo(HashSet()) { it.id } }
     val asrProviders = settings.asrProviders.distinctBy { it.id }
     return settings.copy(
@@ -150,6 +204,10 @@ internal fun Settings.withoutInvalidReferences(): Settings {
                 // 过滤掉不存在的快捷消息 ID
                 quickMessageIds = assistant.quickMessageIds.filter { id ->
                     id in validQuickMessageIds
+                }.toSet(),
+                // 过滤掉不存在的 UI 脚本 ID
+                uiScriptIds = assistant.uiScriptIds.filter { id ->
+                    id in validUiScriptIds
                 }.toSet()
             )
         },
@@ -162,6 +220,8 @@ internal fun Settings.withoutInvalidReferences(): Settings {
         modeInjections = settings.modeInjections.distinctBy { it.id },
         lorebooks = settings.lorebooks.distinctBy { it.id },
         quickMessages = settings.quickMessages.distinctBy { it.id },
+        uiScripts = settings.uiScripts.distinctBy { it.id },
+        uiScriptSettings = settings.uiScriptSettings.normalized(),
     )
 }
 

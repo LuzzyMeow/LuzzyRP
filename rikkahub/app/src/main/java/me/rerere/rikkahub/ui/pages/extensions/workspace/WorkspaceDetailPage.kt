@@ -56,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -218,18 +219,21 @@ fun WorkspaceDetailPage(id: String) {
                         }
                     }
                     IconButton(onClick = { vm.refresh() }) {
-                        Icon(HugeIcons.Refresh01, contentDescription = null)
+                        Icon(HugeIcons.Refresh01, contentDescription = stringResource(R.string.studio_refresh_workspace))
                     }
                     if (state.workspace?.supportsTerminal() == true) {
                         IconButton(onClick = { navController.navigate(Screen.WorkspaceTerminal(id)) }) {
-                            Icon(HugeIcons.ComputerTerminal01, contentDescription = null)
+                            Icon(HugeIcons.ComputerTerminal01, contentDescription = stringResource(R.string.workspace_terminal_title))
                         }
                     }
                 },
-                colors = CustomColors.topBarColors,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
             )
         },
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -253,6 +257,7 @@ fun WorkspaceDetailPage(id: String) {
                 when (WorkspaceDetailTab.entries[page]) {
                     WorkspaceDetailTab.BASIC -> WorkspaceBasicPage(
                         workspace = state.workspace,
+                        rootfsPresent = state.rootfsPresent,
                         installProgress = installProgress,
                         onInstallRootfs = { showInstallDialog = true },
                         onToolApprovalChange = vm::setToolApproval,
@@ -286,6 +291,15 @@ fun WorkspaceDetailPage(id: String) {
                                         // 预览弹窗的保存按钮 saveMessageImage 只认 "/" 开头路径, content URI 会报错
                                         previewImageUri = file.absolutePath
                                     }
+
+                                    WorkspaceFileType.PDF,
+                                    WorkspaceFileType.WORD,
+                                    WorkspaceFileType.SPREADSHEET,
+                                    WorkspaceFileType.PRESENTATION,
+                                    WorkspaceFileType.AUDIO,
+                                    WorkspaceFileType.VIDEO -> navController.navigate(
+                                        Screen.WorkspaceFilePreview(id, state.area.name, entry.path)
+                                    )
 
                                     WorkspaceFileType.OTHER -> vm.exportToCacheFile(entry, context.cacheDir) { file ->
                                         val uri = FileProvider.getUriForFile(
@@ -413,6 +427,7 @@ fun WorkspaceDetailPage(id: String) {
 @Composable
 private fun WorkspaceBasicPage(
     workspace: WorkspaceEntity?,
+    rootfsPresent: Boolean?,
     installProgress: RootfsInstallProgress?,
     onInstallRootfs: () -> Unit,
     onToolApprovalChange: (String, Boolean) -> Unit,
@@ -425,8 +440,11 @@ private fun WorkspaceBasicPage(
     val hasRootfs = workspace?.capabilities()?.rootfs ?: true
     val installing = installProgress != null || shellStatus == WorkspaceShellStatus.INSTALLING.name
     val rootfsReady = shellStatus == WorkspaceShellStatus.READY.name
+    val rootfsMissing = rootfsPresent == false
     val installButtonText = when {
         installing -> stringResource(R.string.workspace_detail_installing)
+        // /bin/sh 不在时 READY 只是过期状态, 按钮改成修复并可直接重装
+        rootfsMissing -> stringResource(R.string.workspace_detail_repair_rootfs)
         rootfsReady -> stringResource(R.string.workspace_detail_reinstall_rootfs)
         else -> stringResource(R.string.workspace_detail_install_rootfs)
     }
@@ -484,6 +502,13 @@ private fun WorkspaceBasicPage(
                             )
                             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                             Text(installButtonText)
+                        }
+                        if (rootfsMissing) {
+                            Text(
+                                text = stringResource(R.string.workspace_detail_rootfs_missing_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
                         installProgress?.let { RootfsProgress(it) }
                     }
@@ -915,7 +940,7 @@ private fun WorkspacePathBar(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = CircleShape,
-        color = CustomColors.listItemColors.containerColor,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
             modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 20.dp),
@@ -950,7 +975,7 @@ private fun ExportProgressCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        color = CustomColors.listItemColors.containerColor,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -1006,7 +1031,7 @@ private fun WorkspaceFileItem(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
-            CustomColors.listItemColors.containerColor
+            MaterialTheme.colorScheme.surfaceContainerLow
         },
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
     )

@@ -1,22 +1,28 @@
 package me.rerere.rikkahub.ui.pages.assistant.detail
 
 import android.Manifest
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -24,16 +30,17 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -41,51 +48,53 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import me.rerere.ui.toast.ToastType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Calendar03
+import me.rerere.hugeicons.stroke.AiMagic
 import me.rerere.hugeicons.stroke.ChartLineData01
 import me.rerere.hugeicons.stroke.ClipboardPaste
 import me.rerere.hugeicons.stroke.Clock01
-import me.rerere.hugeicons.stroke.ArrowDown01
-import me.rerere.hugeicons.stroke.ArrowUp01
+import me.rerere.hugeicons.stroke.Code
+import me.rerere.hugeicons.stroke.Dice
+import me.rerere.hugeicons.stroke.FileEdit
 import me.rerere.hugeicons.stroke.GlobalSearch
 import me.rerere.hugeicons.stroke.JavaScript
 import me.rerere.hugeicons.stroke.MessageQuestion
+import me.rerere.hugeicons.stroke.Puzzle
 import me.rerere.hugeicons.stroke.Search01
-import me.rerere.hugeicons.stroke.Dice
 import me.rerere.hugeicons.stroke.SmartPhone01
+import me.rerere.hugeicons.stroke.Sparkles
 import me.rerere.hugeicons.stroke.Tap01
 import me.rerere.hugeicons.stroke.VolumeHigh
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
-import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.ai.tools.local.LocalToolOption
+import me.rerere.rikkahub.data.craft.compareCraftVersions
+import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.Assistant
-import me.rerere.rikkahub.phoneuse.PhoneUseManager
+import me.rerere.rikkahub.data.model.LuzzyPresetRules
 import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.data.skills.SkillMetadata
-import me.rerere.rikkahub.data.model.LuzzyPresetRules
-import me.rerere.rikkahub.phoneuse.isPhoneUseCheckedInSystem
+import me.rerere.rikkahub.phoneuse.PhoneUseManager
 import me.rerere.rikkahub.phoneuse.isFloatingChatWindowOn
+import me.rerere.rikkahub.phoneuse.isPhoneUseCheckedInSystem
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
-import me.rerere.rikkahub.ui.components.ui.CardGroupScope
+import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionInfo
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionManager
 import me.rerere.rikkahub.ui.components.ui.permission.rememberPermissionState
-import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
-import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.hasUsageStatsPermission
 import me.rerere.rikkahub.utils.openAccessibilitySettings
-import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.utils.openUsageAccessSettings
+import me.rerere.ui.toast.ToastType
+import kotlin.math.roundToInt
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
@@ -110,11 +119,14 @@ fun AssistantLocalToolPage(id: String) {
                     BackButton()
                 },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) { innerPadding ->
         AssistantLocalToolContent(
             innerPadding = innerPadding,
@@ -142,6 +154,15 @@ private fun AssistantLocalToolContent(
     }
     val scope = rememberCoroutineScope()
     val phoneUseManager: PhoneUseManager = koinInject()
+    val craftStore: me.rerere.rikkahub.data.craft.CraftStore = koinInject()
+    val craftInstaller: me.rerere.rikkahub.data.craft.CraftInstaller = koinInject()
+    val pythonManager: me.rerere.rikkahub.data.craft.PythonRuntimeManager = koinInject()
+    val craftState by craftStore.state.collectAsStateWithLifecycle()
+    val craftManifest by craftStore.manifest.collectAsStateWithLifecycle()
+    val craftProgress by craftInstaller.progress.collectAsStateWithLifecycle()
+    val pythonState by pythonManager.state.collectAsStateWithLifecycle()
+    val craftApps = craftManifest.apps.filterNot { it.experimental }
+    val craftAbi = craftStore.abi()
     val phoneUseServiceOn = phoneUseManager.controller.collectAsStateWithLifecycle().value != null
     // 系统设置里勾选着但服务没连上：被系统停掉了，要关掉重开。从系统设置回来时重新读
     var phoneUseCheckedInSystem by remember { mutableStateOf(isPhoneUseCheckedInSystem(context)) }
@@ -156,13 +177,14 @@ private fun AssistantLocalToolContent(
         stringResource(R.string.assistant_page_local_tools_phone_use_floating_window_required)
     val enableServiceText = stringResource(R.string.assistant_page_local_tools_phone_use_enable_service)
     val restartServiceText = stringResource(R.string.assistant_page_local_tools_phone_use_restart_service)
-    var codeExpanded by remember { mutableStateOf(false) }
-    var rpExpanded by remember { mutableStateOf(false) }
-    var rpGrepExpanded by remember { mutableStateOf(false) }
-    var presetsExpanded by remember { mutableStateOf(false) }
-    var lorebooksExpanded by remember { mutableStateOf(false) }
-    var quickMessagesExpanded by remember { mutableStateOf(false) }
-    var skillsExpanded by remember { mutableStateOf(false) }
+    val craftInstallFailedText = stringResource(R.string.craft_install_failed)
+    val craftOperationFailedText = stringResource(R.string.craft_operation_failed)
+    val craftAllInstalledText = stringResource(R.string.craft_install_all_done)
+    val craftAllFailedText = stringResource(R.string.craft_install_all_partial)
+    var craftAppSheetId by remember { mutableStateOf<String?>(null) }
+    var selectedToolGroup by remember { mutableStateOf<String?>(null) }
+    var toolSearch by remember { mutableStateOf("") }
+    var enableCalendarAfterPermission by remember { mutableStateOf(false) }
 
     val calendarPermissionState = rememberPermissionState(
         permissions = setOf(
@@ -180,7 +202,22 @@ private fun AssistantLocalToolContent(
             ),
         )
     )
-    PermissionManager(permissionState = calendarPermissionState)
+    LaunchedEffect(calendarPermissionState.permissionStates, enableCalendarAfterPermission) {
+        if (!enableCalendarAfterPermission) return@LaunchedEffect
+        when {
+            calendarPermissionState.allPermissionsGranted -> {
+                onUpdate(assistant.copy(localTools = (assistant.localTools + LocalToolOption.Calendar).distinct()))
+                enableCalendarAfterPermission = false
+            }
+            calendarPermissionState.permissionStates.values.any { it.name.startsWith("Denied") } -> {
+                enableCalendarAfterPermission = false
+            }
+        }
+    }
+    PermissionManager(
+        permissionState = calendarPermissionState,
+        onRequestCancelled = { enableCalendarAfterPermission = false },
+    )
 
     fun toggleLocalTool(option: LocalToolOption, enabled: Boolean) {
         // 没有悬浮窗就看不到 AI 在做什么、也不方便随时停下，先去把它打开，这次不开启工具
@@ -204,6 +241,7 @@ private fun AssistantLocalToolContent(
             context.openUsageAccessSettings()
         }
         if (enabled && option == LocalToolOption.Calendar && !calendarPermissionState.allPermissionsGranted) {
+            enableCalendarAfterPermission = true
             calendarPermissionState.requestPermissions()
             return
         }
@@ -215,48 +253,144 @@ private fun AssistantLocalToolContent(
         onUpdate(assistant.copy(localTools = newLocalTools))
     }
 
-    fun CardGroupScope.toolItem(
-        option: LocalToolOption,
-        icon: ImageVector,
-        title: @Composable () -> Unit,
-        description: @Composable () -> Unit,
-    ) {
-        val checked = assistant.localTools.contains(option)
-        switchItem(
-            checked = checked,
-            onCheckedChange = { toggleLocalTool(option, it) },
-            // 图标底色跟着开关状态变化
-            leadingContent = {
-                CardGroupIcon(
-                    icon = icon,
-                    containerColor = if (checked) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    contentColor = if (checked) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            },
-            supportingContent = description,
-            headlineContent = title,
+    fun setLocalTool(option: LocalToolOption, enabled: Boolean) {
+        onUpdate(
+            assistant.copy(
+                localTools = if (enabled) {
+                    (assistant.localTools + option).distinct()
+                } else {
+                    assistant.localTools - option
+                }
+            )
         )
     }
 
-    fun CardGroupScope.toolItem(
-        option: LocalToolOption,
-        icon: ImageVector,
-        @StringRes title: Int,
-        @StringRes description: Int,
-    ) = toolItem(
-        option = option,
-        icon = icon,
-        title = { Text(stringResource(title)) },
-        description = { Text(stringResource(description)) },
+    fun installCraft(appId: String) {
+        if (craftInstaller.progress.value != null) return
+        scope.launch {
+            runCatching {
+                craftInstaller.install(appId, assistant.workspaceId?.toString())
+            }.onFailure { error ->
+                toaster.show(
+                    message = error.message ?: craftInstallFailedText,
+                    type = ToastType.Error,
+                )
+            }
+        }
+    }
+
+    fun installPython() {
+        if (pythonManager.state.value is me.rerere.rikkahub.data.craft.PythonRuntimeState.Installing) return
+        scope.launch {
+            runCatching { pythonManager.install() }.onFailure { error ->
+                toaster.show(message = error.message ?: craftInstallFailedText, type = ToastType.Error)
+            }
+        }
+    }
+
+    fun installAllCraft() {
+        if (craftInstaller.progress.value != null) return
+        if (pythonManager.state.value is me.rerere.rikkahub.data.craft.PythonRuntimeState.Installing) return
+        val targets = craftApps
+            .filter { app -> !app.experimental && app.assetFor(craftAbi) != null }
+            .filter { app ->
+                val installed = craftState.installed[app.id]
+                installed == null || compareCraftVersions(app.version, installed.version) > 0
+            }
+            .map { it.id }
+        val pythonMissing = pythonManager.state.value !is me.rerere.rikkahub.data.craft.PythonRuntimeState.Installed
+        if (targets.isEmpty() && !pythonMissing) return
+        scope.launch {
+            runCatching {
+                var failed = 0
+                var lastError: String? = null
+                val pythonInstalled = if (pythonMissing) {
+                    pythonManager.install().onFailure { error ->
+                        failed++
+                        lastError = error.message
+                    }.isSuccess
+                } else {
+                    false
+                }
+                var installedCount = if (pythonInstalled) 1 else 0
+                if (targets.isNotEmpty()) {
+                    val result = craftInstaller.installAll(targets, assistant.workspaceId?.toString())
+                    installedCount += result.installed
+                    failed += result.failed
+                    if (result.lastError != null) lastError = result.lastError
+                }
+                if (failed == 0) {
+                    toaster.show(
+                        message = craftAllInstalledText.format(installedCount),
+                        type = ToastType.Success,
+                    )
+                } else {
+                    toaster.show(
+                        message = craftAllFailedText.format(installedCount, failed, lastError.orEmpty()),
+                        type = ToastType.Error,
+                    )
+                }
+            }.onFailure { error ->
+                toaster.show(
+                    message = error.message ?: craftInstallFailedText,
+                    type = ToastType.Error,
+                )
+            }
+        }
+    }
+
+    fun uninstallCraft(appId: String) {
+        if (craftInstaller.progress.value != null) return
+        scope.launch {
+            runCatching {
+                craftInstaller.uninstall(appId)
+            }.onFailure { error ->
+                toaster.show(
+                    message = error.message ?: craftOperationFailedText,
+                    type = ToastType.Error,
+                )
+            }
+        }
+    }
+
+    val codeOptions = listOf(
+        LocalToolOption.JavascriptEngine,
+        LocalToolOption.TimeInfo,
+        LocalToolOption.Clipboard,
+        LocalToolOption.Tts,
+        LocalToolOption.AskUser,
+        LocalToolOption.ScreenTime,
+        LocalToolOption.Calendar,
+        LocalToolOption.ChartDisplay,
+        LocalToolOption.PhoneUse,
     )
+    val codeEnabled = codeOptions.count { it in assistant.localTools }
+    val codeSearchEntries = codeOptions.map { option ->
+        option to when (option) {
+            LocalToolOption.JavascriptEngine -> stringResource(R.string.assistant_page_local_tools_javascript_engine_title) to stringResource(R.string.assistant_page_local_tools_javascript_engine_desc)
+            LocalToolOption.TimeInfo -> stringResource(R.string.assistant_page_local_tools_time_info_title) to stringResource(R.string.assistant_page_local_tools_time_info_desc)
+            LocalToolOption.Clipboard -> stringResource(R.string.assistant_page_local_tools_clipboard_title) to stringResource(R.string.assistant_page_local_tools_clipboard_desc)
+            LocalToolOption.Tts -> stringResource(R.string.assistant_page_local_tools_tts_title) to stringResource(R.string.assistant_page_local_tools_tts_desc)
+            LocalToolOption.AskUser -> stringResource(R.string.assistant_page_local_tools_ask_user_title) to stringResource(R.string.assistant_page_local_tools_ask_user_desc)
+            LocalToolOption.ScreenTime -> stringResource(R.string.assistant_page_local_tools_screen_time_title) to stringResource(R.string.assistant_page_local_tools_screen_time_desc)
+            LocalToolOption.Calendar -> stringResource(R.string.assistant_page_local_tools_calendar_title) to stringResource(R.string.assistant_page_local_tools_calendar_desc)
+            LocalToolOption.ChartDisplay -> stringResource(R.string.assistant_page_local_tools_chart_display_title) to stringResource(R.string.assistant_page_local_tools_chart_display_desc)
+            LocalToolOption.PhoneUse -> stringResource(R.string.assistant_page_local_tools_phone_use_title) to stringResource(R.string.assistant_page_local_tools_phone_use_desc)
+            else -> error("Not a code tool")
+        }
+    }
+    val rpOptions = listOf(LocalToolOption.RpGrep, LocalToolOption.RpRandom)
+    val rpEnabled = rpOptions.count { it in assistant.localTools }
+    val visiblePresetCount = LuzzyPresetRules.visible(settings.modeInjections)
+        .count { it.id in assistant.modeInjectionIds }
+    val pythonReady = pythonState is me.rerere.rikkahub.data.craft.PythonRuntimeState.Installed
+    // 摘要把 Python 运行时也算作一个组件，和下方总览卡的 X/Y 口径保持一致
+    val installedCraft = craftApps.count { app ->
+        craftState.installed[app.id]?.let { installed ->
+            compareCraftVersions(app.version, installed.version) <= 0
+        } == true
+    } + if (pythonReady) 1 else 0
+    val craftComponentCount = craftApps.size + 1
 
     Column(
         modifier = Modifier
@@ -264,14 +398,99 @@ private fun AssistantLocalToolContent(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
             .padding(innerPadding)
-            .padding(bottom = 16.dp)
-            .imePadding(),
+            .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        CardGroup(
-            title = { Text(stringResource(R.string.assistant_page_tool_strategy_title)) },
-        ) {
+        CardGroup {
             formItem(
+                headlineContent = {
+                    Text(assistant.name, style = MaterialTheme.typography.titleLarge)
+                },
+                supportingContent = {
+                    Text(stringResource(R.string.assistant_tools_catalog_enabled, assistant.localTools.size))
+                },
+                leadingContent = {
+                    UIAvatar(
+                        name = assistant.name,
+                        value = assistant.avatar,
+                        modifier = Modifier.size(44.dp),
+                        shape = MaterialTheme.shapes.medium,
+                    )
+                },
+            ) {}
+        }
+        OutlinedTextField(
+            value = toolSearch,
+            onValueChange = { toolSearch = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text(stringResource(R.string.assistant_tools_search)) },
+        )
+        Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    null to stringResource(R.string.assistant_tools_all),
+                    "Strategy" to stringResource(R.string.assistant_page_tool_strategy_title),
+                    "Search" to stringResource(R.string.assistant_detail_web_search),
+                    "Code" to stringResource(R.string.assistant_page_tool_group_code),
+                    "Craft" to stringResource(R.string.craft_section_title),
+                    "RP" to stringResource(R.string.assistant_page_tool_group_rp),
+                    "Extensions" to stringResource(R.string.assistant_page_tool_group_extensions),
+                ).forEach { (group, label) ->
+                    FilterChip(
+                        selected = selectedToolGroup == group,
+                        onClick = { selectedToolGroup = group },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        val searchFilter = toolSearch.trim().lowercase()
+        val groupAllowed: (String) -> Boolean = { key -> selectedToolGroup == null || selectedToolGroup == key }
+        val matches: (String, String?) -> Boolean = { title, description ->
+            searchFilter.isBlank() || title.lowercase().contains(searchFilter) ||
+                description?.lowercase()?.contains(searchFilter) == true
+        }
+        val codeMatches = codeSearchEntries.filter { (_, text) -> matches(text.first, text.second) }.map { it.first }.toSet()
+        val craftMatches = craftApps.filter { app ->
+            matches(app.name, app.summary + " " + app.capabilities.joinToString(" ") + " " + app.formatsRead.joinToString(" ") + " " + app.formatsWrite.joinToString(" "))
+        }
+        val showPresets = groupAllowed("Extensions") && settings.modeInjections.any { it.id in assistant.modeInjectionIds && matches(it.name, null) }
+        val showLorebooks = groupAllowed("Extensions") && settings.lorebooks.any { it.id in assistant.lorebookIds && matches(it.name, it.description) }
+        val showQuickMessages = groupAllowed("Extensions") && settings.quickMessages.any { it.id in assistant.quickMessageIds && matches(it.title.ifBlank { it.content }, it.content) }
+        val showSkills = groupAllowed("Extensions") && skills.any { it.name in assistant.enabledSkills && matches(it.name, it.description) }
+        val showStrategy = groupAllowed("Strategy") && matches(stringResource(R.string.assistant_page_tool_strategy_title), stringResource(R.string.assistant_page_tool_strategy_desc))
+        val showSearch = groupAllowed("Search") && matches(stringResource(R.string.assistant_detail_web_search), stringResource(R.string.assistant_detail_search_desc, settings.searchServices.getOrNull(settings.searchServiceSelected)?.displayName ?: ""))
+        val showWebSearch = showSearch
+        val showCode = groupAllowed("Code") && codeMatches.isNotEmpty()
+        val showCraft = groupAllowed("Craft") && craftMatches.isNotEmpty()
+        val rpMatches = rpOptions.filter { option ->
+            val title = when(option) {
+                LocalToolOption.RpGrep -> stringResource(R.string.assistant_page_tool_rp_grep_title)
+                else -> stringResource(R.string.assistant_page_tool_rp_random_title)
+            }
+            matches(title, null)
+        }.toSet()
+        val showRp = groupAllowed("RP") && rpMatches.isNotEmpty()
+        val anyResults = showStrategy || showSearch || showCode || showCraft || showRp ||
+            showPresets || showLorebooks || showQuickMessages || showSkills
+        if ((searchFilter.isNotBlank() || selectedToolGroup != null) && !anyResults) {
+            Text(
+                text = stringResource(R.string.assistant_tools_no_results),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+
+        if (showStrategy || showSearch) ToolCatalogSection(
+            icon = HugeIcons.AiMagic,
+            title = stringResource(R.string.assistant_page_tool_strategy_title),
+            summary = stringResource(R.string.assistant_page_tool_strategy_desc),
+        ) {
+            CardGroup {
+            if (showStrategy) formItem(
                 headlineContent = { Text(stringResource(R.string.assistant_page_tool_strategy_label)) },
                 supportingContent = { Text(stringResource(R.string.assistant_page_tool_strategy_desc)) },
             ) {
@@ -280,6 +499,7 @@ private fun AssistantLocalToolContent(
                     modes.forEachIndexed { index, mode ->
                         SegmentedButton(
                             selected = assistant.toolCallStrategy == mode,
+                            enabled = !assistant.isBuiltIn,
                             onClick = { onUpdate(assistant.copy(toolCallStrategy = mode)) },
                             shape = SegmentedButtonDefaults.itemShape(index, modes.size),
                         ) {
@@ -295,12 +515,7 @@ private fun AssistantLocalToolContent(
                     }
                 }
             }
-        }
-
-        CardGroup(
-            title = { Text(stringResource(R.string.assistant_detail_web_search)) },
-        ) {
-            formItem(
+            if (showWebSearch) item(
                 headlineContent = {
                     Text(
                         text = stringResource(R.string.assistant_detail_web_search),
@@ -326,243 +541,257 @@ private fun AssistantLocalToolContent(
                 trailingContent = {
                     Switch(
                         checked = assistant.enableWebSearch,
+                        enabled = !assistant.isBuiltIn,
                         onCheckedChange = { enabled ->
                             onUpdate(assistant.copy(enableWebSearch = enabled))
                         },
                     )
                 },
                 leadingContent = { CardGroupIcon(HugeIcons.GlobalSearch) },
-                content = {},
+            )
+            }
+        }
+
+        if (showCode) ToolCatalogSection(
+            icon = HugeIcons.Code,
+            title = stringResource(R.string.assistant_page_tool_group_code),
+            summary = stringResource(R.string.assistant_page_tool_group_code_summary, codeEnabled, codeOptions.size),
+        ) {
+            ToolSwitchRow(
+                icon = HugeIcons.JavaScript,
+                title = stringResource(R.string.assistant_page_local_tools_javascript_engine_title),
+                checked = LocalToolOption.JavascriptEngine in assistant.localTools,
+                enabled = !assistant.isBuiltIn,
+                onCheckedChange = { toggleLocalTool(LocalToolOption.JavascriptEngine, it) },
+                dividerBefore = false,
+                description = { Text(stringResource(R.string.assistant_page_local_tools_javascript_engine_desc)) },
+                visible = LocalToolOption.JavascriptEngine in codeMatches,
+            )
+            ToolSwitchRow(
+                icon = HugeIcons.Clock01,
+                title = stringResource(R.string.assistant_page_local_tools_time_info_title),
+                checked = LocalToolOption.TimeInfo in assistant.localTools,
+                enabled = !assistant.isBuiltIn,
+                onCheckedChange = { toggleLocalTool(LocalToolOption.TimeInfo, it) },
+                description = { Text(stringResource(R.string.assistant_page_local_tools_time_info_desc)) },
+                visible = LocalToolOption.TimeInfo in codeMatches,
+            )
+            ToolSwitchRow(
+                icon = HugeIcons.ClipboardPaste,
+                title = stringResource(R.string.assistant_page_local_tools_clipboard_title),
+                checked = LocalToolOption.Clipboard in assistant.localTools,
+                enabled = !assistant.isBuiltIn,
+                onCheckedChange = { toggleLocalTool(LocalToolOption.Clipboard, it) },
+                description = { Text(stringResource(R.string.assistant_page_local_tools_clipboard_desc)) },
+                visible = LocalToolOption.Clipboard in codeMatches,
+            )
+            ToolSwitchRow(
+                icon = HugeIcons.VolumeHigh,
+                title = stringResource(R.string.assistant_page_local_tools_tts_title),
+                checked = LocalToolOption.Tts in assistant.localTools,
+                enabled = !assistant.isBuiltIn,
+                onCheckedChange = { toggleLocalTool(LocalToolOption.Tts, it) },
+                description = { Text(stringResource(R.string.assistant_page_local_tools_tts_desc)) },
+                visible = LocalToolOption.Tts in codeMatches,
+            )
+            ToolSwitchRow(
+                icon = HugeIcons.MessageQuestion,
+                title = stringResource(R.string.assistant_page_local_tools_ask_user_title),
+                checked = LocalToolOption.AskUser in assistant.localTools,
+                enabled = !assistant.isBuiltIn,
+                onCheckedChange = { toggleLocalTool(LocalToolOption.AskUser, it) },
+                description = { Text(stringResource(R.string.assistant_page_local_tools_ask_user_desc)) },
+                visible = LocalToolOption.AskUser in codeMatches,
+            )
+            ToolSwitchRow(
+                icon = HugeIcons.SmartPhone01,
+                title = stringResource(R.string.assistant_page_local_tools_screen_time_title),
+                checked = LocalToolOption.ScreenTime in assistant.localTools,
+                enabled = !assistant.isBuiltIn,
+                onCheckedChange = { toggleLocalTool(LocalToolOption.ScreenTime, it) },
+                description = { Text(stringResource(R.string.assistant_page_local_tools_screen_time_desc)) },
+                visible = LocalToolOption.ScreenTime in codeMatches,
+            )
+            ToolSwitchRow(
+                icon = HugeIcons.Calendar03,
+                title = stringResource(R.string.assistant_page_local_tools_calendar_title),
+                checked = LocalToolOption.Calendar in assistant.localTools,
+                enabled = !assistant.isBuiltIn,
+                onCheckedChange = { toggleLocalTool(LocalToolOption.Calendar, it) },
+                description = { Text(stringResource(R.string.assistant_page_local_tools_calendar_desc)) },
+                visible = LocalToolOption.Calendar in codeMatches,
+            )
+            ToolSwitchRow(
+                icon = HugeIcons.ChartLineData01,
+                title = stringResource(R.string.assistant_page_local_tools_chart_display_title),
+                checked = LocalToolOption.ChartDisplay in assistant.localTools,
+                enabled = !assistant.isBuiltIn,
+                onCheckedChange = { toggleLocalTool(LocalToolOption.ChartDisplay, it) },
+                description = { Text(stringResource(R.string.assistant_page_local_tools_chart_display_desc)) },
+                visible = LocalToolOption.ChartDisplay in codeMatches,
+            )
+            ToolSwitchRow(
+                icon = HugeIcons.Tap01,
+                title = stringResource(R.string.assistant_page_local_tools_phone_use_title),
+                checked = LocalToolOption.PhoneUse in assistant.localTools,
+                enabled = !assistant.isBuiltIn && PhoneUseManager.isSupported,
+                onCheckedChange = { toggleLocalTool(LocalToolOption.PhoneUse, it) },
+                visible = LocalToolOption.PhoneUse in codeMatches,
+                description = {
+                    Text(stringResource(R.string.assistant_page_local_tools_phone_use_desc))
+                    if (!PhoneUseManager.isSupported) {
+                        Column {
+                            Text(
+                                text = stringResource(R.string.assistant_page_local_tools_phone_use_unsupported),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (LocalToolOption.PhoneUse in assistant.localTools && !assistant.isBuiltIn) {
+                                TextButton(onClick = { setLocalTool(LocalToolOption.PhoneUse, false) }) {
+                                    Text(stringResource(R.string.assistant_tools_remove_unsupported))
+                                }
+                            }
+                        }
+                    } else if (LocalToolOption.PhoneUse in assistant.localTools && !phoneUseServiceOn) {
+                        Text(
+                            text = stringResource(
+                                if (phoneUseServiceStopped) {
+                                    R.string.assistant_page_local_tools_phone_use_service_stopped
+                                } else {
+                                    R.string.assistant_page_local_tools_phone_use_service_off
+                                }
+                            ),
+                            modifier = Modifier.clickable {
+                                context.openAccessibilitySettings()
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                },
             )
         }
 
-        CardGroup(
-            title = {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { codeExpanded = !codeExpanded }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.assistant_page_tool_group_code),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = if (codeExpanded) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
-                        contentDescription = null,
-                    )
-                }
-            },
+        if (showCraft) ToolCatalogSection(
+            icon = HugeIcons.FileEdit,
+            title = stringResource(R.string.craft_section_title),
+            summary = stringResource(
+                R.string.craft_section_summary,
+                installedCraft,
+                craftComponentCount,
+                stringResource(
+                    if (pythonReady) R.string.craft_python_ready_short else R.string.craft_python_missing_short
+                ),
+            ),
         ) {
-            if (codeExpanded) {
-                toolItem(
-                    option = LocalToolOption.JavascriptEngine,
-                    icon = HugeIcons.JavaScript,
-                    title = R.string.assistant_page_local_tools_javascript_engine_title,
-                    description = R.string.assistant_page_local_tools_javascript_engine_desc,
-                )
-                toolItem(
-                    option = LocalToolOption.TimeInfo,
-                    icon = HugeIcons.Clock01,
-                    title = R.string.assistant_page_local_tools_time_info_title,
-                    description = R.string.assistant_page_local_tools_time_info_desc,
-                )
-                toolItem(
-                    option = LocalToolOption.Clipboard,
-                    icon = HugeIcons.ClipboardPaste,
-                    title = R.string.assistant_page_local_tools_clipboard_title,
-                    description = R.string.assistant_page_local_tools_clipboard_desc,
-                )
-                toolItem(
-                    option = LocalToolOption.Tts,
-                    icon = HugeIcons.VolumeHigh,
-                    title = R.string.assistant_page_local_tools_tts_title,
-                    description = R.string.assistant_page_local_tools_tts_desc,
-                )
-                toolItem(
-                    option = LocalToolOption.AskUser,
-                    icon = HugeIcons.MessageQuestion,
-                    title = R.string.assistant_page_local_tools_ask_user_title,
-                    description = R.string.assistant_page_local_tools_ask_user_desc,
-                )
-                toolItem(
-                    option = LocalToolOption.ScreenTime,
-                    icon = HugeIcons.SmartPhone01,
-                    title = R.string.assistant_page_local_tools_screen_time_title,
-                    description = R.string.assistant_page_local_tools_screen_time_desc,
-                )
-                toolItem(
-                    option = LocalToolOption.Calendar,
-                    icon = HugeIcons.Calendar03,
-                    title = R.string.assistant_page_local_tools_calendar_title,
-                    description = R.string.assistant_page_local_tools_calendar_desc,
-                )
-                toolItem(
-                    option = LocalToolOption.ChartDisplay,
-                    icon = HugeIcons.ChartLineData01,
-                    title = R.string.assistant_page_local_tools_chart_display_title,
-                    description = R.string.assistant_page_local_tools_chart_display_desc,
-                )
-                if (PhoneUseManager.isSupported) {
-                    toolItem(
-                        option = LocalToolOption.PhoneUse,
-                        icon = HugeIcons.Tap01,
-                        title = { Text(stringResource(R.string.assistant_page_local_tools_phone_use_title)) },
-                        description = {
-                            Column {
-                                Text(stringResource(R.string.assistant_page_local_tools_phone_use_desc))
-                                if (LocalToolOption.PhoneUse in assistant.localTools && !phoneUseServiceOn) {
-                                    Text(
-                                        text = stringResource(
-                                            if (phoneUseServiceStopped) {
-                                                R.string.assistant_page_local_tools_phone_use_service_stopped
-                                            } else {
-                                                R.string.assistant_page_local_tools_phone_use_service_off
-                                            }
-                                        ),
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            }
-                        },
-                    )
-                }
-            }
+            CraftToolRows(
+                assistant = assistant,
+                apps = craftApps,
+                craftState = craftState,
+                abi = craftAbi,
+                installProgress = craftProgress,
+                pythonState = pythonState,
+                onPythonInstall = { installPython() },
+                onPythonUninstall = {
+                    scope.launch { pythonManager.uninstall() }
+                },
+                onToggle = { option, enabled -> setLocalTool(option, enabled) },
+                visibleAppIds = craftMatches.mapTo(hashSetOf()) { it.id },
+                onInstall = { installCraft(it) },
+                onInstallAll = { installAllCraft() },
+                onOpenApp = { craftAppSheetId = it },
+            )
         }
 
-        CardGroup(
-            title = {
-                CollapsibleGroupTitle(
-                    title = stringResource(R.string.assistant_page_tool_group_rp),
-                    expanded = rpExpanded,
-                    onToggle = { rpExpanded = !rpExpanded },
-                )
-            },
+        if (showRp) ToolCatalogSection(
+            icon = HugeIcons.Dice,
+            title = stringResource(R.string.assistant_page_tool_group_rp),
+            summary = stringResource(R.string.assistant_page_tool_group_rp_summary, rpEnabled, rpOptions.size),
         ) {
-            if (rpExpanded) {
-                val grepEnabled = LocalToolOption.RpGrep in assistant.localTools
-                formItem(
-                    headlineContent = {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { rpGrepExpanded = !rpGrepExpanded },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(HugeIcons.Search01, null)
-                            Text(
-                                text = stringResource(R.string.assistant_page_tool_rp_grep_title),
-                                modifier = Modifier.weight(1f),
+            val grepEnabled = LocalToolOption.RpGrep in assistant.localTools
+            ToolSwitchRow(
+                icon = HugeIcons.Search01,
+                title = stringResource(R.string.assistant_page_tool_rp_grep_title),
+                checked = grepEnabled,
+                enabled = !assistant.isBuiltIn,
+                onCheckedChange = { setLocalTool(LocalToolOption.RpGrep, it) },
+                dividerBefore = false,
+                description = { Text(stringResource(R.string.assistant_page_tool_rp_grep_desc)) },
+                visible = LocalToolOption.RpGrep in rpMatches,
+            )
+            AnimatedVisibility(
+                visible = grepEnabled,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(stringResource(R.string.assistant_page_tool_rp_grep_count))
+                        Text(
+                            stringResource(
+                                R.string.assistant_page_tool_rp_grep_count_value,
+                                assistant.rpGrepResultCount.coerceIn(5, 10),
                             )
-                            Icon(
-                                imageVector = if (rpGrepExpanded) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
-                                contentDescription = null,
-                            )
-                        }
-                    },
-                    supportingContent = {
-                        Text(stringResource(R.string.assistant_page_tool_rp_grep_desc))
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = grepEnabled,
-                            onCheckedChange = { checked ->
-                                onUpdate(
-                                    assistant.copy(
-                                        localTools = if (checked) {
-                                            (assistant.localTools + LocalToolOption.RpGrep).distinct()
-                                        } else {
-                                            assistant.localTools - LocalToolOption.RpGrep
-                                        }
-                                    )
-                                )
-                            },
                         )
-                    },
-                ) {
-                    if (rpGrepExpanded && grepEnabled) {
-                        Column {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(stringResource(R.string.assistant_page_tool_rp_grep_count))
-                                Text(
-                                    stringResource(
-                                        R.string.assistant_page_tool_rp_grep_count_value,
-                                        assistant.rpGrepResultCount.coerceIn(5, 10),
-                                    )
-                                )
-                            }
-                            Slider(
-                                value = assistant.rpGrepResultCount.coerceIn(5, 10).toFloat(),
-                                onValueChange = {
-                                    onUpdate(assistant.copy(rpGrepResultCount = it.roundToInt().coerceIn(5, 10)))
-                                },
-                                valueRange = 5f..10f,
-                                steps = 4,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
                     }
+                    Slider(
+                        value = assistant.rpGrepResultCount.coerceIn(5, 10).toFloat(),
+                        enabled = !assistant.isBuiltIn,
+                        onValueChange = {
+                            onUpdate(assistant.copy(rpGrepResultCount = it.roundToInt().coerceIn(5, 10)))
+                        },
+                        valueRange = 5f..10f,
+                        steps = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-
-                val randomEnabled = LocalToolOption.RpRandom in assistant.localTools
-                formItem(
-                    headlineContent = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(HugeIcons.Dice, null)
-                            Text(stringResource(R.string.assistant_page_tool_rp_random_title))
-                        }
-                    },
-                    supportingContent = {
-                        Text(stringResource(R.string.assistant_page_tool_rp_random_desc))
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = randomEnabled,
-                            onCheckedChange = { checked ->
-                                onUpdate(
-                                    assistant.copy(
-                                        localTools = if (checked) {
-                                            (assistant.localTools + LocalToolOption.RpRandom).distinct()
-                                        } else {
-                                            assistant.localTools - LocalToolOption.RpRandom
-                                        }
-                                    )
-                                )
-                            },
-                        )
-                    },
-                    content = {},
-                )
             }
+            ToolSwitchRow(
+                icon = HugeIcons.Dice,
+                title = stringResource(R.string.assistant_page_tool_rp_random_title),
+                checked = LocalToolOption.RpRandom in assistant.localTools,
+                enabled = !assistant.isBuiltIn,
+                onCheckedChange = { setLocalTool(LocalToolOption.RpRandom, it) },
+                description = { Text(stringResource(R.string.assistant_page_tool_rp_random_desc)) },
+                visible = LocalToolOption.RpRandom in rpMatches,
+            )
         }
 
-        CardGroup(
-            title = {
-                CollapsibleGroupTitle(
-                    title = stringResource(R.string.assistant_detail_presets),
-                    expanded = presetsExpanded,
-                    onToggle = { presetsExpanded = !presetsExpanded },
-                )
-            },
+        if (showPresets || showLorebooks || showQuickMessages || showSkills) ToolCatalogSection(
+            icon = HugeIcons.Puzzle,
+            title = stringResource(R.string.assistant_page_tool_group_extensions),
+            summary = stringResource(
+                R.string.assistant_page_tool_group_extensions_summary,
+                visiblePresetCount,
+                assistant.lorebookIds.size,
+                assistant.enabledSkills.size,
+            ),
         ) {
-            if (presetsExpanded) {
+            ExtensionSubGroup(
+                icon = HugeIcons.Sparkles,
+                title = stringResource(R.string.assistant_detail_presets),
+                count = visiblePresetCount,
+                dividerBefore = false,
+                visible = showPresets,
+            ) {
                 val visiblePresets = LuzzyPresetRules.visible(settings.modeInjections)
+                    .filter { preset -> matches(preset.name, null) }
                 if (visiblePresets.isEmpty()) {
-                    item { Text(stringResource(R.string.assistant_extensions_page_empty_mode_injections)) }
+                    Text(
+                        text = stringResource(R.string.assistant_extensions_page_empty_mode_injections),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 } else {
                     visiblePresets.forEach { preset ->
-                        switchItem(
+                        ToolCheckRow(
+                            title = preset.name,
                             checked = preset.id in assistant.modeInjectionIds,
+                            enabled = !assistant.isBuiltIn,
+                            visible = matches(preset.name, null),
                             onCheckedChange = { checked ->
                                 onUpdate(
                                     assistant.copy(
@@ -574,29 +803,30 @@ private fun AssistantLocalToolContent(
                                     )
                                 )
                             },
-                            headlineContent = { Text(preset.name) },
                         )
                     }
                 }
             }
-        }
-
-        CardGroup(
-            title = {
-                CollapsibleGroupTitle(
-                    title = stringResource(R.string.assistant_detail_lorebooks),
-                    expanded = lorebooksExpanded,
-                    onToggle = { lorebooksExpanded = !lorebooksExpanded },
-                )
-            },
-        ) {
-            if (lorebooksExpanded) {
+            ExtensionSubGroup(
+                icon = HugeIcons.FileEdit,
+                title = stringResource(R.string.assistant_detail_lorebooks),
+                count = assistant.lorebookIds.size,
+                visible = showLorebooks,
+            ) {
                 if (settings.lorebooks.isEmpty()) {
-                    item { Text(stringResource(R.string.assistant_extensions_page_empty_lorebooks)) }
+                    Text(
+                        text = stringResource(R.string.assistant_extensions_page_empty_lorebooks),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 } else {
                     settings.lorebooks.forEach { book ->
-                        switchItem(
+                        ToolCheckRow(
+                            title = book.name,
                             checked = book.id in assistant.lorebookIds,
+                            enabled = !assistant.isBuiltIn,
+                            description = book.description.takeIf { it.isNotBlank() },
+                            visible = matches(book.name, book.description),
                             onCheckedChange = { checked ->
                                 onUpdate(
                                     assistant.copy(
@@ -619,32 +849,29 @@ private fun AssistantLocalToolContent(
                                     }
                                 }
                             },
-                            headlineContent = { Text(book.name) },
-                            supportingContent = book.description.takeIf { it.isNotBlank() }?.let { text ->
-                                { Text(text) }
-                            },
                         )
                     }
                 }
             }
-        }
-
-        CardGroup(
-            title = {
-                CollapsibleGroupTitle(
-                    title = stringResource(R.string.assistant_page_quick_messages),
-                    expanded = quickMessagesExpanded,
-                    onToggle = { quickMessagesExpanded = !quickMessagesExpanded },
-                )
-            },
-        ) {
-            if (quickMessagesExpanded) {
+            ExtensionSubGroup(
+                icon = HugeIcons.MessageQuestion,
+                title = stringResource(R.string.assistant_page_quick_messages),
+                count = assistant.quickMessageIds.size,
+                visible = showQuickMessages,
+            ) {
                 if (settings.quickMessages.isEmpty()) {
-                    item { Text(stringResource(R.string.assistant_extensions_page_empty_quick_messages)) }
+                    Text(
+                        text = stringResource(R.string.assistant_extensions_page_empty_quick_messages),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 } else {
                     settings.quickMessages.forEach { message ->
-                        switchItem(
+                        ToolCheckRow(
+                            title = message.title.ifBlank { message.content.take(40) },
                             checked = message.id in assistant.quickMessageIds,
+                            enabled = true,
+                            visible = matches(message.title.ifBlank { message.content }, message.content),
                             onCheckedChange = { checked ->
                                 onUpdate(
                                     assistant.copy(
@@ -656,29 +883,30 @@ private fun AssistantLocalToolContent(
                                     )
                                 )
                             },
-                            headlineContent = { Text(message.title.ifBlank { message.content.take(40) }) },
                         )
                     }
                 }
             }
-        }
-
-        CardGroup(
-            title = {
-                CollapsibleGroupTitle(
-                    title = stringResource(R.string.extensions_page_agent_skills),
-                    expanded = skillsExpanded,
-                    onToggle = { skillsExpanded = !skillsExpanded },
-                )
-            },
-        ) {
-            if (skillsExpanded) {
+            ExtensionSubGroup(
+                icon = HugeIcons.Puzzle,
+                title = stringResource(R.string.extensions_page_agent_skills),
+                count = assistant.enabledSkills.size,
+                visible = showSkills,
+            ) {
                 if (skills.isEmpty()) {
-                    item { Text(stringResource(R.string.assistant_extensions_page_empty_skills)) }
+                    Text(
+                        text = stringResource(R.string.assistant_extensions_page_empty_skills),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 } else {
                     skills.forEach { skill ->
-                        switchItem(
+                        ToolCheckRow(
+                            title = skill.name,
                             checked = skill.name in assistant.enabledSkills,
+                            enabled = true,
+                            description = skill.description.takeIf { it.isNotBlank() },
+                            visible = matches(skill.name, skill.description),
                             onCheckedChange = { checked ->
                                 onUpdate(
                                     assistant.copy(
@@ -690,36 +918,63 @@ private fun AssistantLocalToolContent(
                                     )
                                 )
                             },
-                            headlineContent = { Text(skill.name) },
-                            supportingContent = skill.description.takeIf { it.isNotBlank() }?.let { text ->
-                                { Text(text) }
-                            },
                         )
                     }
                 }
             }
         }
+
+        craftAppSheetId?.let { appId ->
+            CraftAppSheet(
+                assistant = assistant,
+                appId = appId,
+                apps = craftApps,
+                craftState = craftState,
+                abi = craftAbi,
+                installProgress = craftProgress,
+                onInstall = { installCraft(it) },
+                onUninstall = { uninstallCraft(it) },
+                onDismiss = { craftAppSheetId = null },
+            )
+        }
     }
 }
 
 @Composable
-private fun CollapsibleGroupTitle(
+private fun ExtensionSubGroup(
+    icon: ImageVector,
     title: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
+    count: Int,
+    dividerBefore: Boolean = true,
+    visible: Boolean = true,
+    content: @Composable () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(text = title, modifier = Modifier.weight(1f))
-        Icon(
-            imageVector = if (expanded) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
-            contentDescription = null,
-        )
+    if (!visible) return
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (dividerBefore) ToolRowDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            CardGroupIcon(
+                icon = icon,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            if (count > 0) {
+                ToolStatusChip(
+                    text = count.toString(),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+        }
+        Column(modifier = Modifier.padding(start = 54.dp, bottom = 4.dp)) {
+            content()
+        }
     }
 }

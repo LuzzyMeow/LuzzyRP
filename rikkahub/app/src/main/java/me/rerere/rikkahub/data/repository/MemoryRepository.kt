@@ -8,6 +8,9 @@ import me.rerere.rikkahub.data.db.dao.MemoryDAO
 import me.rerere.rikkahub.data.db.entity.MemoryFileEntity
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.MemoryFile
+import me.rerere.rikkahub.data.model.memoryFactHash
+import me.rerere.rikkahub.data.model.memoryFactLines
+import me.rerere.rikkahub.data.model.memorySourceTextHash
 
 sealed interface MemoryWriteResult {
     /** [file] 为 null 表示文件已被删除 */
@@ -25,7 +28,11 @@ sealed interface MemoryWriteResult {
  * 写操作都带 ifVersion 做乐观锁：传 [NEW_FILE_VERSION] 表示新建，传版本号表示基于该版本修改，
  * 传 null 则不校验（用户在界面里直接编辑）。
  */
-class MemoryRepository(private val memoryDAO: MemoryDAO) {
+class MemoryRepository(
+    private val memoryDAO: MemoryDAO,
+    private val memoryEmbeddingRepository: MemoryEmbeddingRepository? = null,
+    internal val factSources: MemoryFactSourceRepository? = null,
+) {
     companion object {
         const val GLOBAL_MEMORY_ID = "__global__"
         const val NEW_FILE_VERSION = "new"
@@ -96,12 +103,63 @@ class MemoryRepository(private val memoryDAO: MemoryDAO) {
             return MemoryWriteResult.Conflict(current)
         }
         memoryDAO.deleteFile(assistantId, normalized)
+        memoryEmbeddingRepository?.delete(assistantId, normalized)
+        factSources?.deleteForFile(assistantId, normalized)
         MemoryWriteResult.Success(null)
     }
 
     suspend fun deleteFilesOfAssistant(assistantId: String) {
         memoryDAO.deleteFilesOfAssistant(assistantId)
+        memoryEmbeddingRepository?.deleteForMemory(assistantId)
+        factSources?.deleteForAssistant(assistantId)
     }
+
+    suspend fun invalidateStaleSources(conversation: me.rerere.rikkahub.data.model.Conversation) {
+        val sources = factSources ?: return
+        val assistantId = conversation.assistantId.toString()
+        val conversationId = conversation.id.toString()
+        val current = conversation.messageNodes.mapNotNull { node ->
+            node.currentMessage.takeIf { it.role == me.rerere.ai.core.MessageRole.USER }
+                ?.let { it.id.toString() to memorySourceTextHash(it.toText()) }
+        }.toMap()
+        sources.getForConversation(assistantId, conversationId)
+            .filter { current[it.messageId] != it.sourceTextHash }
+            .map { it.messageId }
+            .distinct()
+            .forEach { invalidateSource(assistantId, conversationId, it) }
+    }
+
+    suspend fun invalidateSource(assistantId: String, conversationId: String, messageId: String? = null) =
+        writeLock.withLock {
+            val sources = factSources ?: return@withLock
+            val affected = if (messageId == null) {
+                sources.getForConversation(assistantId, conversationId)
+            } else {
+                sources.getForConversation(assistantId, conversationId).filter { it.messageId == messageId }
+            }
+            if (affected.isEmpty()) return@withLock
+            if (messageId == null) {
+                sources.deleteForConversation(assistantId, conversationId)
+            } else {
+                sources.deleteForMessage(assistantId, conversationId, messageId)
+            }
+            affected.map { it.path to it.factHash }.distinct().forEach { (path, factHash) ->
+                val remaining = sources.getForFile(assistantId, path).any { it.factHash == factHash }
+                if (remaining) return@forEach
+                val file = memoryDAO.getFile(assistantId, path)?.toMemoryFile() ?: return@forEach
+                val source = affected.first { it.path == path && it.factHash == factHash }
+                val updated = file.content.replace(
+                    Regex("(?m)^${Regex.escape(source.factText)}(?:\\r?\\n|$)"),
+                    "",
+                )
+                if (updated != file.content) {
+                    memoryDAO.upsertFile(
+                        MemoryFileEntity(assistantId, path, updated, System.currentTimeMillis())
+                    )
+                    memoryEmbeddingRepository?.delete(assistantId, path)
+                }
+            }
+        }
 
     suspend fun copyFiles(fromAssistantId: String, toAssistantId: String) {
         val files = memoryDAO.getFilesOfAssistant(fromAssistantId)
@@ -149,6 +207,16 @@ class MemoryRepository(private val memoryDAO: MemoryDAO) {
             updatedAt = System.currentTimeMillis(),
         )
         memoryDAO.upsertFile(entity)
+        if (current != null) {
+            val liveFactHashes = me.rerere.rikkahub.data.model.memoryFactLines(content)
+                .map(::memoryFactHash)
+                .toSet()
+            factSources?.getForFile(assistantId, normalized)
+                ?.map { it.factHash }
+                ?.distinct()
+                ?.filterNot { it in liveFactHashes }
+                ?.forEach { factSources.deleteFact(assistantId, normalized, it) }
+        }
         MemoryWriteResult.Success(entity.toMemoryFile())
     }
 

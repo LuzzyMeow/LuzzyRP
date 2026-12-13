@@ -10,6 +10,9 @@ interface MemoryConsolidationDAO {
     @Query("SELECT consolidated_at FROM memory_consolidation WHERE conversation_id = :conversationId")
     suspend fun getConsolidatedAt(conversationId: String): Long?
 
+    @Query("SELECT consolidated_message_id FROM memory_consolidation WHERE conversation_id = :conversationId")
+    suspend fun getConsolidatedMessageId(conversationId: String): String?
+
     @Upsert
     suspend fun upsert(entity: MemoryConsolidationEntity)
 
@@ -19,7 +22,7 @@ interface MemoryConsolidationDAO {
             "LEFT JOIN memory_consolidation AS m ON m.conversation_id = c.id " +
             "WHERE c.assistant_id IN (:assistantIds) " +
             "AND c.update_at >= :since " +
-            "AND c.update_at > COALESCE(m.consolidated_at, 0) " +
+            "AND (c.update_at > COALESCE(m.consolidated_at, 0) OR m.consolidated_message_id IS NOT NULL) " +
             "ORDER BY c.update_at DESC LIMIT :limit"
     )
     suspend fun getUpdatedConversationIds(assistantIds: List<String>, since: Long, limit: Int): List<String>
@@ -30,7 +33,7 @@ interface MemoryConsolidationDAO {
             "LEFT JOIN memory_consolidation AS m ON m.conversation_id = c.id " +
             "WHERE c.assistant_id IN (:assistantIds) " +
             "AND c.update_at >= :since " +
-            "AND c.update_at > COALESCE(m.consolidated_at, 0)"
+            "AND (c.update_at > COALESCE(m.consolidated_at, 0) OR m.consolidated_message_id IS NOT NULL)"
     )
     suspend fun getAssistantIdsWithUpdatedConversations(assistantIds: List<String>, since: Long): List<String>
 }

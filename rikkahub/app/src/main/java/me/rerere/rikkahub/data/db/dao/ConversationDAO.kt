@@ -141,6 +141,16 @@ interface ConversationDAO {
     @Query("UPDATE conversationentity SET folder_id = '' WHERE folder_id = :folderId")
     suspend fun clearFolder(folderId: String)
 
+    @Query("SELECT * FROM conversationentity WHERE assistant_id = :assistantId")
+    suspend fun getAllOfAssistant(assistantId: String): List<ConversationEntity>
+
+    @Query("UPDATE conversationentity SET mode_injection_ids = :modeInjectionIds, lorebook_ids = :lorebookIds WHERE id = :id")
+    suspend fun updateInjectionBindings(
+        id: String,
+        modeInjectionIds: String,
+        lorebookIds: String,
+    )
+
     @Query("SELECT COUNT(*) FROM conversationentity")
     suspend fun countAll(): Int
 

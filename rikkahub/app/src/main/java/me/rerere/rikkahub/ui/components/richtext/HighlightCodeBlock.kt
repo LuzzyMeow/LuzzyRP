@@ -135,14 +135,14 @@ fun HighlightCodeBlock(
 
     Column(
         modifier = modifier
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainer),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium)
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             HighlightCodeActions(
@@ -374,16 +374,15 @@ private fun HighlightCodeActions(
             fontSize = 12.sp,
             lineHeight = 12.sp,
             fontFamily = JetbrainsMono,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-                .copy(alpha = 0.5f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.weight(1f))
         Row(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val iconSize = 16.dp
-            val iconTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            val iconTint = MaterialTheme.colorScheme.onSurfaceVariant
 
             Icon(
                 imageVector = HugeIcons.Download04,
@@ -417,7 +416,7 @@ private fun HighlightCodeActions(
                             }.$extension"
                         )
                     }
-                    .padding(4.dp)
+                    .padding(8.dp)
                     .size(iconSize)
             )
 
@@ -432,7 +431,7 @@ private fun HighlightCodeActions(
                             clipboardManager.setClipEntry(ClipEntry(ClipData.newPlainText("code", code)))
                         }
                     }
-                    .padding(4.dp)
+                    .padding(8.dp)
                     .size(iconSize)
             )
 
@@ -447,7 +446,7 @@ private fun HighlightCodeActions(
                         .onClick {
                             onTogglePreviewMode()
                         }
-                        .padding(4.dp)
+                        .padding(8.dp)
                         .size(iconSize)
                 )
             }
@@ -464,7 +463,7 @@ private fun HighlightCodeActions(
                             val contentId = WebViewContentCache.store(context.cacheDir, content)
                             navController.navigate(Screen.WebView(contentId = contentId))
                         }
-                        .padding(4.dp)
+                        .padding(8.dp)
                         .size(iconSize)
                 )
             }

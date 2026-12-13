@@ -42,6 +42,7 @@ fun BackgroundPicker(
     modifier: Modifier = Modifier,
     background: String?,
     backgroundOpacity: Float = 1.0f,
+    enabled: Boolean = true,
     onUpdate: (String?) -> Unit
 ) {
     val filesManager: FilesManager = koinInject()
@@ -82,6 +83,7 @@ fun BackgroundPicker(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FilledTonalButton(
+                enabled = enabled,
                 onClick = {
                     showPickOption = true
                 },
@@ -102,6 +104,7 @@ fun BackgroundPicker(
             }
             if (background != null) {
                 TextButton(
+                    enabled = enabled,
                     onClick = {
                         onUpdate(null)
                     }

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -43,6 +42,7 @@ import me.rerere.hugeicons.stroke.PencilEdit01
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ai.ExtensionEmptyState
 import me.rerere.rikkahub.ui.components.nav.BackButton
@@ -50,8 +50,9 @@ import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
 import me.rerere.rikkahub.ui.components.ui.ItemAction
 import me.rerere.rikkahub.ui.components.ui.ItemActionMenu
+import me.rerere.rikkahub.ui.components.ui.StudioHeading
+import me.rerere.rikkahub.ui.components.ui.StudioSectionHeading
 import me.rerere.rikkahub.ui.context.LocalNavController
-import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
 import me.rerere.ui.components.RikkaConfirmDialog
 import org.koin.androidx.compose.koinViewModel
@@ -72,22 +73,36 @@ fun WorkspacePage(vm: WorkspaceVM = koinViewModel()) {
                 title = { Text(stringResource(R.string.workspace_page_title)) },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
             )
         },
         floatingActionButton = {
             FloatingActionButton(onClick = { showTypeSheet = true }) {
-                Icon(HugeIcons.Add01, contentDescription = null)
+                Icon(HugeIcons.Add01, contentDescription = stringResource(R.string.workspace_page_create))
             }
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = innerPadding + PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item("workspace-library-heading") {
+                StudioHeading(
+                    title = pluralStringResource(R.plurals.studio_workspace_count, workspaces.size, workspaces.size),
+                    description = stringResource(
+                        R.string.studio_workspace_mode,
+                        "${stringResource(R.string.workspace_page_type_local)} ${workspaces.count { !it.isSsh() }}",
+                        "SSH ${workspaces.count { it.isSsh() }}",
+                    ),
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
             if (workspaces.isEmpty()) {
                 item {
                     ExtensionEmptyState(
@@ -187,11 +202,12 @@ private fun WorkspaceItem(
     onDelete: () -> Unit,
     onOpen: () -> Unit,
 ) {
+    val locked = workspace.id == me.rerere.rikkahub.data.model.DefaultAssistant.workspaceId
     Surface(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = CustomColors.listItemColors.containerColor,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
             modifier = Modifier
@@ -213,28 +229,34 @@ private fun WorkspaceItem(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = workspace.statusLabel(),
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = stringResource(
+                        R.string.studio_workspace_mode,
+                        stringResource(if (workspace.isSsh()) R.string.workspace_page_type_ssh else R.string.workspace_page_type_local),
+                        workspace.statusLabel(),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            ItemActionMenu(
-                actions = listOf(
-                    ItemAction(
-                        text = stringResource(R.string.common_rename),
-                        icon = HugeIcons.PencilEdit01,
-                        onClick = onRename,
-                    ),
-                    ItemAction(
-                        text = stringResource(R.string.common_delete),
-                        icon = HugeIcons.Delete01,
-                        destructive = true,
-                        onClick = onDelete,
-                    ),
+            if (!locked) {
+                ItemActionMenu(
+                    actions = listOf(
+                        ItemAction(
+                            text = stringResource(R.string.common_rename),
+                            icon = HugeIcons.PencilEdit01,
+                            onClick = onRename,
+                        ),
+                        ItemAction(
+                            text = stringResource(R.string.common_delete),
+                            icon = HugeIcons.Delete01,
+                            destructive = true,
+                            onClick = onDelete,
+                        ),
+                    )
                 )
-            )
+            }
         }
     }
 }

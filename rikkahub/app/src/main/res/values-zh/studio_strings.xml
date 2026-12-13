@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_theme">纸墨</string>
+    <string name="studio_no_characters">没有匹配的角色</string>
+    <string name="studio_work">工作区</string>
+    <string name="studio_empty_history">暂无对话记录。</string>
+    <string name="studio_model_setup">配置聊天模型</string>
+    <string name="studio_settings_desc">模型、工具、外观与数据</string>
+    <string name="studio_roles_library">角色库</string>
+    <string name="studio_sidebar_open">打开会话侧边栏</string>
+    <string name="studio_fullscreen_editor">打开全屏编辑器</string>
+    <string name="studio_workspace_mode">%1$s · %2$s</string>
+    <string name="studio_map_swipe">侧滑打开对话地图</string>
+    <string name="studio_map_swipe_desc">关闭后，仍可从对话菜单进入地图。</string>
+    <string name="studio_refresh_workspace">刷新工作区</string>
+    <plurals name="studio_workspace_count">
+        <item quantity="other">%d 个工作区</item>
+    </plurals>
+</resources>

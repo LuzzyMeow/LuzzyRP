@@ -105,7 +105,7 @@ private fun <T> ConnectedButtons(
         options.fastForEachIndexed { index, option ->
             val selected = isSelected(option)
             val weight by animateFloatAsState(
-                targetValue = if (selected && growSelected) 1.3f else 1f,
+                targetValue = if (selected && growSelected) 1.08f else 1f,
                 animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
             )
             ToggleButton(
@@ -120,7 +120,11 @@ private fun <T> ConnectedButtons(
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
-                colors = ToggleButtonDefaults.colors(containerColor = containerColor),
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = containerColor,
+                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
                 contentPadding = PaddingValues(horizontal = 8.dp),
             ) {
                 content(option, selected)

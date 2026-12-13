@@ -33,7 +33,7 @@ class RootfsInstaller(
             stagingDir.deleteRecursively()
             stagingDir.mkdirs()
             download(url, archive, onProgress)
-            extractTar(archive, stagingDir, format, onProgress)
+            extractTar(archive, stagingDir, format, onProgress = onProgress)
             linuxDir.deleteRecursively()
             require(stagingDir.renameTo(linuxDir)) {
                 "Failed to move rootfs into workspace"
@@ -51,13 +51,41 @@ class RootfsInstaller(
         target: File,
         onProgress: (RootfsInstallProgress) -> Unit,
     ) {
+        var lastError: Throwable? = null
+        val attempted = mutableListOf<String>()
+        for (candidate in resolveRootfsUrls(url)) {
+            attempted += candidate
+            try {
+                target.parentFile?.mkdirs()
+                target.delete()
+                downloadOnce(candidate, target, onProgress)
+                return
+            } catch (e: InterruptedException) {
+                target.delete()
+                throw e
+            } catch (e: Throwable) {
+                target.delete()
+                lastError = e
+            }
+        }
+        throw IOException(
+            "Rootfs download failed: ${lastError?.message ?: "no available mirror"}; tried: ${attempted.joinToString()}",
+            lastError,
+        )
+    }
+
+    private fun downloadOnce(
+        url: String,
+        target: File,
+        onProgress: (RootfsInstallProgress) -> Unit,
+    ) {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = READ_TIMEOUT_MS
         connection.instanceFollowRedirects = true
         try {
             val code = connection.responseCode
-            require(code in 200..299) { "Rootfs download failed: HTTP $code" }
+            require(code in 200..299) { "Rootfs download failed: HTTP $code ($url)" }
             val totalBytes = connection.contentLengthLong.takeIf { it > 0 }
             target.parentFile?.mkdirs()
             connection.inputStream.use { input ->
@@ -98,11 +126,24 @@ class RootfsInstaller(
         }
     }
 
+    /**
+     * 解压 tar 归档, [nameFilter] 返回 false 的条目只跳过数据区, 不落盘。
+     * 供 Rootfs 之外的归档 (如 Craft CLI 包) 复用同一套 PAX/长文件名处理。
+     */
+    fun extractArchive(
+        archive: File,
+        targetDir: File,
+        format: ArchiveFormat = ArchiveFormat.fromFile(archive),
+        nameFilter: (String) -> Boolean = { true },
+        onProgress: (RootfsInstallProgress) -> Unit = {},
+    ) = extractTar(archive, targetDir, format, nameFilter, onProgress)
+
     internal fun extractTar(
         archive: File,
         targetDir: File,
         format: ArchiveFormat = ArchiveFormat.fromFile(archive),
-        onProgress: (RootfsInstallProgress) -> Unit,
+        nameFilter: (String) -> Boolean = { true },
+        onProgress: (RootfsInstallProgress) -> Unit = {},
     ) {
         format.wrapStream(BufferedInputStream(archive.inputStream())).use { input ->
             var entries = 0
@@ -136,6 +177,11 @@ class RootfsInstaller(
                     pendingName = pax["path"]
                     pendingLinkName = pax["linkpath"]
                     input.skipFully(header.size.paddingSize())
+                    continue
+                }
+                if (!nameFilter(header.name)) {
+                    // 数据区和 padding 必须一起跳过, 否则后续 header 错位
+                    input.skipFully(header.size.paddedTarSize())
                     continue
                 }
                 val target = targetDir.safeResolve(header.name)
@@ -414,5 +460,19 @@ class RootfsInstaller(
         private const val PROGRESS_STEP_BYTES = 512 * 1024
         private const val CONNECT_TIMEOUT_MS = 30_000
         private const val READ_TIMEOUT_MS = 60_000
+        private const val UBUNTU_CDIMAGE_HOST = "cdimage.ubuntu.com"
+        private val UBUNTU_CDIMAGE_MIRRORS = listOf(
+            "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/",
+            "https://mirrors.ustc.edu.cn/ubuntu-cdimage/",
+            "https://mirrors.aliyun.com/ubuntu-cdimage/",
+            "https://mirror.nju.edu.cn/ubuntu-cdimage/",
+        )
+
+        internal fun resolveRootfsUrls(url: String): List<String> {
+            val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return listOf(url)
+            if (!uri.host.equals(UBUNTU_CDIMAGE_HOST, ignoreCase = true)) return listOf(url)
+            val path = uri.path.orEmpty().trimStart('/')
+            return (UBUNTU_CDIMAGE_MIRRORS.map { it + path } + url).distinct()
+        }
     }
 }

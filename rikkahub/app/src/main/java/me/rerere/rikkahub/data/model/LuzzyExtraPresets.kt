@@ -22,6 +22,9 @@ object LuzzyExtraPresets {
 
     val allIds: Set<Uuid> by lazy { all.mapTo(linkedSetOf()) { it.id } }
 
+    // 旧版本新建角色时自动绑定的整套预设，用来识别没有跟上角色开关的会话快照
+    val autoBoundIds: Set<Uuid> by lazy { LuzzyRpPresets.allIds + luzzyId }
+
     fun merge(presets: List<PromptInjection.ModeInjection>): List<PromptInjection.ModeInjection> {
         val missing = all.filter { preset -> presets.none { it.id == preset.id } }
         return if (missing.isEmpty()) presets else presets + missing

@@ -9,6 +9,7 @@ import me.rerere.ai.provider.ProviderSetting
 import me.rerere.asr.ASRProviderSetting
 import me.rerere.mediagen.provider.MediaGenerationProviderSetting
 import me.rerere.rikkahub.data.ai.mcp.McpServerConfig
+import me.rerere.rikkahub.data.ai.tools.local.LocalToolOption
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Lorebook
 import me.rerere.rikkahub.data.model.PromptInjection
@@ -16,6 +17,11 @@ import me.rerere.rikkahub.data.model.QuickMessage
 import me.rerere.rikkahub.data.model.RpMemoryMode
 import me.rerere.rikkahub.data.model.RpMemorySettings
 import me.rerere.rikkahub.data.model.Tag
+import me.rerere.rikkahub.data.model.UiScript
+import me.rerere.rikkahub.data.model.UiScriptRegexRule
+import me.rerere.rikkahub.data.model.UiScriptRegexType
+import me.rerere.rikkahub.data.model.UiScriptSettings
+import me.rerere.rikkahub.data.model.UiScriptVariableMode
 import me.rerere.rikkahub.data.sync.s3.S3Config
 import me.rerere.rikkahub.ui.theme.CustomTheme
 import me.rerere.search.SearchCommonOptions
@@ -54,7 +60,7 @@ class SettingsFieldsTest {
         val stored = mutablePreferencesOf().apply { putSettings(SAMPLE) }.asMap().mapKeys { it.key.name }
 
         assertEquals(STORED_KEYS, stored.keys)
-        assertEquals(false, stored["dynamic_color"])
+        assertEquals(true, stored["dynamic_color"])
         assertEquals(9090, stored["web_server_port"])
         assertEquals(1.5f, stored["default_tts_playback_speed"])
         assertEquals(0.9f, stored["auto_compress_threshold"])
@@ -70,8 +76,9 @@ class SettingsFieldsTest {
         val settings = emptyPreferences().toSettings()
 
         assertEquals(DEFAULT_AUTO_MODEL_ID, settings.chatModelId)
-        assertEquals(DEFAULT_AUTO_MODEL_ID, settings.fastModelId)
-        assertEquals(DEFAULT_AUTO_MODEL_ID, settings.translateModeId)
+        assertEquals(null, settings.fastModelId)
+        assertEquals(null, settings.translateModeId)
+        assertEquals(null, settings.ocrModelId)
         assertEquals(DEFAULT_MODE_INJECTIONS, settings.modeInjections)
         assertEquals(DEFAULT_ASSISTANT_ID, settings.assistantId)
         assertEquals(DEFAULT_SYSTEM_TTS_ID, settings.selectedTTSProviderId)
@@ -81,8 +88,27 @@ class SettingsFieldsTest {
         assertEquals(RpMemoryMode.ENHANCED, settings.rpMemory.mode)
         assertEquals(20, settings.rpMemory.summaryKeepFloors)
         assertEquals(5, settings.rpMemory.classicConcurrency)
-        assertEquals(true, settings.dynamicColor)
+        assertEquals(false, settings.dynamicColor)
+        assertEquals("studio", settings.themeId)
         assertEquals(8080, settings.webServerPort)
+    }
+
+    @Test
+    fun `unsupported phone use is removed from built in assistant configuration`() {
+        val settings = Settings(
+            assistants = listOf(
+                Assistant(
+                    id = id(20),
+                    name = "Built in",
+                    isBuiltIn = true,
+                    localTools = listOf(LocalToolOption.PhoneUse),
+                )
+            )
+        )
+
+        val normalized = settings.normalized(phoneUseSupported = false)
+
+        assertFalse(normalized.assistants.single().localTools.contains(LocalToolOption.PhoneUse))
     }
 
     @Test
@@ -119,11 +145,11 @@ private fun id(n: Int) = Uuid.parse("00000000-0000-0000-0000-%012d".format(n))
 
 // 每个字段都取了和默认值不同的值
 private val SAMPLE = Settings(
-    dynamicColor = false,
+    dynamicColor = true,
     themeId = "custom",
     customThemes = listOf(CustomTheme(id = "theme", name = "Theme")),
     developerMode = true,
-    displaySetting = DisplaySetting(userNickname = "me"),
+    displaySetting = DisplaySetting(userNickname = "me", swipeToConversationMap = false),
     networkSetting = NetworkSetting(userAgent = "agent"),
     favoriteModels = listOf(id(30)),
     chatModelId = id(1),
@@ -179,6 +205,29 @@ private val SAMPLE = Settings(
     webServerJwtEnabled = true,
     webServerAccessPassword = "secret",
     webServerLocalhostOnly = true,
+    uiScripts = listOf(
+        UiScript(
+            id = id(15),
+            name = "script",
+            backgroundHtml = "<div>panel</div>",
+            regexRules = listOf(
+                UiScriptRegexRule(
+                    id = id(16),
+                    name = "rule",
+                    type = UiScriptRegexType.EDIT_INPUT,
+                    pattern = "a",
+                    replacement = "b",
+                )
+            ),
+        )
+    ),
+    uiScriptSettings = UiScriptSettings(
+        enabled = false,
+        variableMode = UiScriptVariableMode.ANALYSIS_MODEL,
+        variableAnalysisModelId = id(17),
+        maxAutoRetryCount = 3,
+        enableInteractiveHtml = false,
+    ),
     backupReminderConfig = BackupReminderConfig(enabled = true),
     sponsorAlertDismissedAt = 7,
 )
@@ -235,6 +284,8 @@ private val STORED_KEYS = setOf(
     "mode_injections",
     "lorebooks",
     "quick_messages",
+    "ui_scripts",
+    "ui_script_settings",
     "backup_reminder_config",
     "sponsor_alert_dismissed_at",
 )

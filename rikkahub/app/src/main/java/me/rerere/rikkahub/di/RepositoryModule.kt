@@ -1,6 +1,17 @@
 package me.rerere.rikkahub.di
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import me.rerere.rikkahub.AppScope
+import me.rerere.rikkahub.data.craft.CraftCatalog
+import me.rerere.rikkahub.data.craft.CraftInstaller
+import me.rerere.rikkahub.data.craft.CraftRunner
+import me.rerere.rikkahub.data.craft.CraftSmokeRunner
+import me.rerere.rikkahub.data.craft.CraftStore
+import me.rerere.rikkahub.data.craft.CraftUpdateChecker
+import me.rerere.rikkahub.data.craft.CraftWorkspaceCleanup
+import me.rerere.rikkahub.data.craft.PythonRuntimeManager
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.repository.ConversationRepository
@@ -10,6 +21,8 @@ import me.rerere.rikkahub.data.repository.FolderRepository
 import me.rerere.rikkahub.data.repository.GenMediaRepository
 import me.rerere.rikkahub.data.repository.MediaCreationRepository
 import me.rerere.rikkahub.data.repository.MemoryRepository
+import me.rerere.rikkahub.data.repository.MemoryEmbeddingRepository
+import me.rerere.rikkahub.data.repository.MemoryFactSourceRepository
 import me.rerere.rikkahub.data.repository.TranslationHistoryRepository
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.skills.SkillManager
@@ -33,7 +46,15 @@ val repositoryModule = module {
     }
 
     single {
-        MemoryRepository(get())
+        MemoryEmbeddingRepository(get())
+    }
+
+    single {
+        MemoryFactSourceRepository(get())
+    }
+
+    single {
+        MemoryRepository(get(), get(), get())
     }
 
     single {
@@ -82,12 +103,84 @@ val repositoryModule = module {
                     source = File(context.filesDir, FileFolders.UPLOAD).apply { mkdirs() },
                     target = "/upload",
                 ),
+                // Craft CLI 全局共享一份, Rootfs 内只读; 安装与升级由宿主机侧负责
+                WorkspaceBindMount(
+                    source = File(context.filesDir, FileFolders.CRAFT).apply { mkdirs() },
+                    target = "/craft",
+                ),
+                // 按需安装的 Python 运行时全局共享一份, Rootfs 内只读挂载至 /python
+                WorkspaceBindMount(
+                    source = File(context.filesDir, "python").apply { mkdirs() },
+                    target = "/python",
+                ),
+                // 可写用户/模型自定义字体目录, 挂载至 /usr/local/share/fonts 供自由安装字体与排版
+                WorkspaceBindMount(
+                    source = File(context.filesDir, "fonts").apply { mkdirs() },
+                    target = "/usr/local/share/fonts",
+                    writable = true,
+                ),
+            ) + listOfNotNull(
+                // 挂载 Android 系统字体目录(含中文字体), 供 Craft PDF/图片渲染与 Python 绘图自动发现
+                File("/system/fonts").takeIf { it.isDirectory }?.let { fontsDir ->
+                    WorkspaceBindMount(
+                        source = fontsDir,
+                        target = "/usr/share/fonts/android",
+                    )
+                },
+                File("/system/fonts").takeIf { it.isDirectory }?.let { fontsDir ->
+                    WorkspaceBindMount(
+                        source = fontsDir,
+                        target = "/system/fonts",
+                    )
+                },
             ),
         )
     }
 
     single {
         RootfsInstaller(get())
+    }
+
+    single {
+        CraftStore(get())
+    }
+
+    single {
+        PythonRuntimeManager(get(), get())
+    }
+
+    single {
+        CraftRunner(get())
+    }
+
+    single {
+        CraftCatalog(get(), get())
+    }
+
+    single {
+        CraftSmokeRunner(get())
+    }
+
+    single {
+        CraftUpdateChecker(get(), get())
+    }
+
+    single(createdAtStart = true) {
+        CraftWorkspaceCleanup(get(), get()).also { cleaner ->
+            get<AppScope>().launch(Dispatchers.IO) {
+                runCatching { cleaner.cleanupAll() }
+            }
+        }
+    }
+
+    single {
+        CraftInstaller(
+            store = get<CraftStore>(),
+            httpClient = get(),
+            rootfsInstaller = get<RootfsInstaller>(),
+            smokeRunner = get<CraftSmokeRunner>(),
+            invalidateCache = get<CraftCatalog>()::invalidate,
+        )
     }
 
     single {

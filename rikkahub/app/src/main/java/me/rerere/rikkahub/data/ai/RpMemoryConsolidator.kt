@@ -5,9 +5,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.data.db.dao.MemoryConsolidationDAO
 import me.rerere.rikkahub.data.db.entity.MemoryConsolidationEntity
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.model.AssistantMemoryMode
 import me.rerere.rikkahub.data.model.rpMemoryTurns
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import kotlin.uuid.Uuid
@@ -24,7 +26,9 @@ class RpMemoryConsolidator(
     override suspend fun memoryIdsWithUpdates(): List<String> = withContext(Dispatchers.IO) {
         val settings = settingsStore.awaitLoaded()
         if (!settings.rpMemory.enabled) emptyList()
-        else settings.assistants.map { it.id.toString() }
+        else settings.assistants
+            .filter { it.memoryMode == AssistantMemoryMode.RP }
+            .map { it.id.toString() }
     }
 
     override suspend fun findPending(memoryId: String): List<PendingMemoryConversation> =
@@ -32,6 +36,9 @@ class RpMemoryConsolidator(
             val settings = settingsStore.awaitLoaded()
             val assistantId = Uuid.parse(memoryId)
             if (!settings.rpMemory.enabled) return@withContext emptyList()
+            val assistant = settings.getAssistantById(assistantId)
+                ?: return@withContext emptyList()
+            if (assistant.memoryMode != AssistantMemoryMode.RP) return@withContext emptyList()
             val pending = mutableListOf<PendingMemoryConversation>()
             for (id in conversationRepository.getAllConversationIds()) {
                 val conversation = conversationRepository.getConversationById(Uuid.parse(id)) ?: continue
@@ -53,6 +60,8 @@ class RpMemoryConsolidator(
         val settings = settingsStore.awaitLoaded()
         if (!settings.rpMemory.enabled) return@withContext null
         val assistantId = Uuid.parse(memoryId)
+        val assistant = settings.getAssistantById(assistantId) ?: return@withContext null
+        if (assistant.memoryMode != AssistantMemoryMode.RP) return@withContext null
         val conversations = if (fullReview) {
             val all = mutableListOf<Conversation>()
             for (id in conversationRepository.getAllConversationIds()) {
@@ -89,7 +98,7 @@ class RpMemoryConsolidator(
             )
             result.entries.forEach { changed += it.id }
             // 有轮次没总结成功时不推进水位，下一轮会把它们连同新轮次一起重试
-            if (result.failedTurns.isEmpty() && result.embeddingError == null) {
+            if (result.canAdvanceWatermark()) {
                 advanced += conversation.id
                 advance(conversation)
             } else {
@@ -116,6 +125,9 @@ class RpMemoryConsolidator(
     ): PendingMemoryConversation? = withContext(Dispatchers.IO) {
         val settings = settingsStore.awaitLoaded()
         if (!settings.rpMemory.enabled) return@withContext null
+        val assistant = settings.getAssistantById(conversation.assistantId)
+            ?: return@withContext null
+        if (assistant.memoryMode != AssistantMemoryMode.RP) return@withContext null
         val finished = conversation.currentMessages
             .rpMemoryTurns()
             .filter { it.isFinished }

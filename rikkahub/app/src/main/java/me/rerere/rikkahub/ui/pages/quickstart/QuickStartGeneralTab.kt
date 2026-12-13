@@ -33,8 +33,9 @@ import me.rerere.hugeicons.stroke.Rocket01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.Settings
-import me.rerere.rikkahub.data.datastore.findModelById
+import me.rerere.rikkahub.data.datastore.firstAvailableChatModel
 import me.rerere.rikkahub.data.datastore.getSelectedTTSProvider
+import me.rerere.rikkahub.data.datastore.resolvedChatModelId
 import me.rerere.rikkahub.ui.components.ai.ModelField
 import me.rerere.rikkahub.ui.components.ai.ModelListSheet
 import me.rerere.rikkahub.ui.components.ai.rememberModelListState
@@ -62,11 +63,11 @@ internal fun QuickStartGeneralTab(vm: QuickStartVM) {
 
     val readyProviders = settings.providers.filter { it.enabled && it.models.isNotEmpty() }
     val providerReady = readyProviders.isNotEmpty()
-    val modelReady = settings.findModelById(settings.chatModelId) != null
+    val modelReady = settings.firstAvailableChatModel != null
     val doneSteps = listOf(providerReady, modelReady).count { it }
 
     val chatModelState = rememberModelListState(
-        modelId = settings.chatModelId,
+        modelId = settings.resolvedChatModelId,
         providers = settings.providers,
         type = ModelType.CHAT,
     )

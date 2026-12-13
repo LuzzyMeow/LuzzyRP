@@ -15,7 +15,10 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.model.MemoryFactEvidence
+import me.rerere.rikkahub.data.model.MemoryFactSourceRef
 import me.rerere.rikkahub.data.model.MemoryFile
+import me.rerere.rikkahub.data.model.memoryFactLines
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.MemoryWriteResult
 import java.time.Instant
@@ -45,6 +48,7 @@ private const val IF_VERSION_DESCRIPTION =
 fun buildMemoryTools(
     repository: MemoryRepository,
     assistantId: String,
+    onConversationWrite: suspend (String, String, String, List<MemoryFactEvidence>) -> Unit = { _, _, _, _ -> },
 ): List<Tool> = listOf(
     Tool(
         name = MemoryToolNames.READ,
@@ -101,6 +105,7 @@ fun buildMemoryTools(
                     put("path", stringSchema("Path of the file, e.g. /topics/food.md"))
                     put("content", stringSchema("The complete file content"))
                     put("if_version", stringSchema("\"new\" for a new file, otherwise the file's current version"))
+                    put("facts", factEvidenceSchema())
                 },
                 required = listOf("path", "content", "if_version")
             )
@@ -108,9 +113,20 @@ fun buildMemoryTools(
         execute = { args ->
             val path = args.string("path")
             val content = args.string("content")
-            guarded(content) {
+            val previousContent = repository.getFile(assistantId, path)?.content.orEmpty()
+            val result = guarded(content) {
                 repository.writeFile(assistantId, path, content, args.string("if_version"))
-            }.toToolOutput(path)
+            }
+            if (result is MemoryWriteResult.Success && result.file != null) {
+                val newFacts = memoryFactLines(result.file.content) - memoryFactLines(previousContent)
+                onConversationWrite(
+                    path,
+                    result.file.content,
+                    result.file.version,
+                    args.jsonObject.factEvidence().filter { it.factText.trim() in newFacts },
+                )
+            }
+            result.toToolOutput(path)
         }
     ),
     Tool(
@@ -126,6 +142,7 @@ fun buildMemoryTools(
                     put("old_str", stringSchema("Text to replace; must match exactly one place"))
                     put("new_str", stringSchema("Replacement text; empty to delete"))
                     put("if_version", stringSchema(IF_VERSION_DESCRIPTION))
+                    put("facts", factEvidenceSchema())
                 },
                 required = listOf("path", "old_str", "new_str", "if_version")
             )
@@ -133,9 +150,20 @@ fun buildMemoryTools(
         execute = { args ->
             val path = args.string("path")
             val newStr = args.string("new_str")
-            guarded(newStr) {
+            val previousContent = repository.getFile(assistantId, path)?.content.orEmpty()
+            val result = guarded(newStr) {
                 repository.replaceInFile(assistantId, path, args.string("old_str"), newStr, args.string("if_version"))
-            }.toToolOutput(path)
+            }
+            if (result is MemoryWriteResult.Success && result.file != null) {
+                val newFacts = memoryFactLines(result.file.content) - memoryFactLines(previousContent)
+                onConversationWrite(
+                    path,
+                    result.file.content,
+                    result.file.version,
+                    args.jsonObject.factEvidence().filter { it.factText.trim() in newFacts },
+                )
+            }
+            result.toToolOutput(path)
         }
     ),
     Tool(
@@ -147,6 +175,7 @@ fun buildMemoryTools(
                     put("path", stringSchema("Path of the file"))
                     put("content", stringSchema("The line to append"))
                     put("if_version", stringSchema(IF_VERSION_DESCRIPTION))
+                    put("facts", factEvidenceSchema())
                 },
                 required = listOf("path", "content", "if_version")
             )
@@ -155,9 +184,20 @@ fun buildMemoryTools(
             val path = args.string("path")
             val content = args.string("content")
             if (content.isBlank()) error("content must not be blank")
-            guarded(content) {
+            val previousContent = repository.getFile(assistantId, path)?.content.orEmpty()
+            val result = guarded(content) {
                 repository.appendToFile(assistantId, path, content, args.string("if_version"))
-            }.toToolOutput(path)
+            }
+            if (result is MemoryWriteResult.Success && result.file != null) {
+                val newFacts = memoryFactLines(result.file.content) - memoryFactLines(previousContent)
+                onConversationWrite(
+                    path,
+                    result.file.content,
+                    result.file.version,
+                    args.jsonObject.factEvidence().filter { it.factText.trim() in newFacts },
+                )
+            }
+            result.toToolOutput(path)
         }
     ),
     Tool(
@@ -214,6 +254,38 @@ fun UIMessagePart.Tool.memoryWritePath(): String? {
     if ("error" in result) return null
     return (result["path"] as? JsonPrimitive)?.contentOrNull
 }
+
+private fun factEvidenceSchema() = buildJsonObject {
+    put("type", "array")
+    put("description", "For each new [stated] fact, cite source messages from the supplied current-turn evidence IDs.")
+    put("items", buildJsonObject {
+        put("type", "object")
+        put("properties", buildJsonObject {
+            put("fact", stringSchema("Exact [stated] fact line written to the file"))
+            put("sources", buildJsonObject {
+                put("type", "array")
+                put("items", stringSchema("Evidence message ID, formatted as E:<uuid>"))
+            })
+        })
+        put("required", buildJsonArray { add(JsonPrimitive("fact")); add(JsonPrimitive("sources")) })
+    })
+}
+
+private fun JsonObject.factEvidence(): List<MemoryFactEvidence> = runCatching {
+    (this["facts"] as? JsonArray).orEmpty().mapNotNull { element ->
+        val item = element as? JsonObject ?: return@mapNotNull null
+        val fact = (item["fact"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+        val sources = (item["sources"] as? JsonArray).orEmpty().mapNotNull { sourceElement ->
+            val source = (sourceElement as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            val pieces = source.removePrefix("E:").split(":")
+            if (pieces.size != 3 || pieces.any(String::isBlank)) return@mapNotNull null
+            val ids = pieces.map { runCatching { kotlin.uuid.Uuid.parse(it) }.getOrNull() }
+            if (ids.any { it == null }) return@mapNotNull null
+            MemoryFactSourceRef(pieces[0], pieces[1], pieces[2])
+        }
+        MemoryFactEvidence(fact, sources)
+    }
+}.getOrDefault(emptyList())
 
 private fun stringSchema(description: String) = buildJsonObject {
     put("type", "string")

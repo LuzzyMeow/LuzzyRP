@@ -15,7 +15,6 @@ import kotlinx.coroutines.launch
 import me.rerere.ai.provider.Model
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
-import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.db.AppDatabase
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.repository.ConversationRepository
@@ -69,17 +68,13 @@ class QuickStartVM(
     val configImport: StateFlow<QuickConfigImportState> = _configImport.asStateFlow()
 
     /**
-     * 设置默认聊天模型。快速模型和翻译模型还没有可用的模型时一并设成它，
-     * 否则新用户的标题生成、聊天建议和翻译会因为没有模型而用不了。
+     * 设置默认聊天模型。快速/翻译/OCR 模型为空时本来就跟随主模型，
+     * 这里只写入聊天模型，用户单独选择过的模型保持不动。
      */
     fun setDefaultChatModel(model: Model) {
         viewModelScope.launch {
             settingsStore.update { latest ->
-                latest.copy(
-                    chatModelId = model.id,
-                    fastModelId = latest.fastModelId.takeIf { latest.findModelById(it) != null } ?: model.id,
-                    translateModeId = latest.translateModeId.takeIf { latest.findModelById(it) != null } ?: model.id,
-                )
+                latest.copy(chatModelId = model.id)
             }
         }
     }

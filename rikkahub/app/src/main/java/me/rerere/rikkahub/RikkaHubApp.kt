@@ -31,6 +31,7 @@ import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.remote.ModelsDevUpdater
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
+import me.rerere.rikkahub.service.DefaultAssistantInitializer
 import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.data.sync.BackupManager
 import me.rerere.rikkahub.data.sync.RestoreFailedException
@@ -106,6 +107,9 @@ class RikkaHubApp : Application() {
 
         // Extract builtin skills from assets after install/update
         extractBuiltinSkills()
+
+        // Ensure the built-in default assistant and its workspace exist
+        ensureDefaultAssistant()
 
         // Load models.dev data for model capability matching, then refresh it in background
         updateModelsDev()
@@ -231,6 +235,16 @@ class RikkaHubApp : Application() {
     private fun extractBuiltinSkills() {
         get<AppScope>().launch(Dispatchers.IO) {
             get<SkillManager>().ensureBuiltinSkillsExtracted()
+        }
+    }
+
+    private fun ensureDefaultAssistant() {
+        get<AppScope>().launch(Dispatchers.IO) {
+            runCatching {
+                get<DefaultAssistantInitializer>().ensure()
+            }.onFailure {
+                Log.e(TAG, "ensureDefaultAssistant failed", it)
+            }
         }
     }
 

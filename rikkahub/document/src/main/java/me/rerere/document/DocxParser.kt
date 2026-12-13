@@ -1,10 +1,9 @@
 package me.rerere.document
 
 import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
 import java.io.File
 import java.io.InputStream
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
 
 private data class ListInfo(
     val level: Int,
@@ -20,17 +19,11 @@ private data class ParagraphProperties(
 object DocxParser {
     fun parse(file: File): String {
         return try {
-            file.inputStream().use { fileInputStream ->
-                ZipInputStream(fileInputStream).use { zipStream ->
-                    var entry = zipStream.nextEntry
-                    while (entry != null) {
-                        if (entry.name == "word/document.xml") {
-                            return parseDocumentXml(zipStream)
-                        }
-                        entry = zipStream.nextEntry
-                    }
-                    "Unable to find document content in DOCX file"
-                }
+            ZipFile(file).use { zip ->
+                zip.validateOfficeArchive()
+                val entry = zip.getEntry("word/document.xml")
+                if (entry == null) "Unable to find document content in DOCX file"
+                else zip.officeInput(entry).use { parseDocumentXml(it) }
             }
         } catch (e: Exception) {
             "Error parsing DOCX file: ${e.message}"
@@ -39,10 +32,7 @@ object DocxParser {
 
     private fun parseDocumentXml(inputStream: InputStream): String {
         return try {
-            val factory = XmlPullParserFactory.newInstance()
-            factory.isNamespaceAware = true
-            val parser = factory.newPullParser()
-            parser.setInput(inputStream, "UTF-8")
+            val parser = officeXmlParser(inputStream)
 
             val result = StringBuilder()
             var inBody = false

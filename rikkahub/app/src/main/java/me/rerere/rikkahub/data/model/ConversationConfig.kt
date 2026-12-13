@@ -6,6 +6,7 @@ import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findModelById
+import me.rerere.rikkahub.data.datastore.getGlobalChatModel
 import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import kotlin.uuid.Uuid
@@ -47,8 +48,17 @@ private fun Assistant.withConversationConfig(config: ConversationConfig) = copy(
 /** 会话视角下的助手：会话开始后，会话持有的字段覆盖助手自身的值。 */
 fun Assistant.withConversation(conversation: Conversation): Assistant {
     val config = conversation.config ?: return this
+    // 旧版本只改了角色绑定，会话快照还停在自动绑定的整套预设；按角色当前绑定修正
+    val conversationModeIds = if (
+        conversation.modeInjectionIds == LuzzyExtraPresets.autoBoundIds &&
+        modeInjectionIds != LuzzyExtraPresets.autoBoundIds
+    ) {
+        modeInjectionIds
+    } else {
+        conversation.modeInjectionIds
+    }
     return withConversationConfig(config).copy(
-        modeInjectionIds = conversation.modeInjectionIds,
+        modeInjectionIds = conversationModeIds,
         lorebookIds = conversation.lorebookIds,
     )
 }
@@ -95,19 +105,30 @@ fun Settings.getStoredAssistantOf(conversation: Conversation): Assistant =
 /** 会话所属的助手（会话视角）。 */
 fun Settings.getAssistantOf(conversation: Conversation): Assistant {
     val assistant = getStoredAssistantOf(conversation).withConversation(conversation)
-    if (conversation.config == null) return assistant
-    // 助手自身的失效引用在读取设置时已清理，会话上固定的这份在这里滤掉
-    return assistant.copy(
-        mcpServers = assistant.mcpServers.filterTo(mutableSetOf()) { id -> mcpServers.any { it.id == id } },
-        modeInjectionIds = assistant.modeInjectionIds
-            .filterTo(mutableSetOf()) { id -> modeInjections.any { it.id == id } },
-        lorebookIds = assistant.lorebookIds.filterTo(mutableSetOf()) { id -> lorebooks.any { it.id == id } },
-    )
+    val resolved = if (conversation.config == null) {
+        assistant
+    } else {
+        // 助手自身的失效引用在读取设置时已清理，会话上固定的这份在这里滤掉
+        assistant.copy(
+            mcpServers = assistant.mcpServers.filterTo(mutableSetOf()) { id -> mcpServers.any { it.id == id } },
+            modeInjectionIds = assistant.modeInjectionIds
+                .filterTo(mutableSetOf()) { id -> modeInjections.any { it.id == id } },
+            lorebookIds = assistant.lorebookIds.filterTo(mutableSetOf()) { id -> lorebooks.any { it.id == id } },
+        )
+    }
+    // 内置默认助手固定不使用预设与世界书：旧会话快照里的残留绑定在这里一并滤掉，
+    // 否则扩展面板会显示为已启用且无法关闭。
+    return if (resolved.isBuiltIn) {
+        resolved.copy(modeInjectionIds = emptySet(), lorebookIds = emptySet())
+    } else {
+        resolved
+    }
 }
 
 /** 会话使用的聊天模型；会话开始后内置搜索以会话上固定的开关为准。 */
 fun Settings.getChatModelOf(conversation: Conversation): Model? {
-    val assistantModel = findModelById(getStoredAssistantOf(conversation).chatModelId ?: chatModelId)
+    val assistantModel = findModelById(getStoredAssistantOf(conversation).chatModelId)
+        ?: getGlobalChatModel()
     val config = conversation.config ?: return assistantModel
     // 固定的模型被删除后退回助手当前的模型，内置搜索也跟随该模型自身的开关
     val model = findModelById(config.chatModelId) ?: return assistantModel
@@ -136,3 +157,10 @@ fun Conversation.bindConfig(settings: Settings): Conversation {
         lorebookIds = lorebookIds.ifEmpty { assistant.lorebookIds },
     )
 }
+
+/**
+ * 会话上的注入绑定是否还在跟随角色：空集合是旧数据的继承标记，
+ * 与角色更新前完全一致说明没有在聊天页单独改过。
+ */
+fun shouldInheritAssistantBinding(current: Set<Uuid>, previous: Set<Uuid>): Boolean =
+    current.isEmpty() || current == previous

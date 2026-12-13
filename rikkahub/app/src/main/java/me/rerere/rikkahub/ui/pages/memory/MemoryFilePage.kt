@@ -159,7 +159,7 @@ fun MemoryFilePage(memoryId: String, path: String?) {
                             onClick = { editing = false },
                             shapes = IconButtonDefaults.shapes(),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = CustomColors.listItemColors.containerColor
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                             ),
                         ) {
                             Icon(
@@ -210,11 +210,14 @@ fun MemoryFilePage(memoryId: String, path: String?) {
                     }
                 },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) { innerPadding ->
         when {
             editing -> MemoryFileEditor(

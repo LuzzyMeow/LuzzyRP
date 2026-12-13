@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +54,7 @@ fun ModeInjectionsContent(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     colors: ListItemColors = ListItemDefaults.segmentedColors(),
     onManage: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     ExtensionList(
         items = modeInjections,
@@ -66,6 +68,7 @@ fun ModeInjectionsContent(
             onCheckedChange = { checked -> onToggle(injection.id, checked) },
             shapes = shapes,
             colors = colors,
+            enabled = enabled,
         )
     }
 }
@@ -79,6 +82,7 @@ fun LorebooksContent(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     colors: ListItemColors = ListItemDefaults.segmentedColors(),
     onManage: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     ExtensionList(
         items = lorebooks,
@@ -93,6 +97,7 @@ fun LorebooksContent(
             onCheckedChange = { checked -> onToggle(lorebook.id, checked) },
             shapes = shapes,
             colors = colors,
+            enabled = enabled,
         )
     }
 }
@@ -191,10 +196,12 @@ private fun ExtensionListItem(
     description: String = "",
     // 技能等的描述可能很长，完整内容在管理页看
     descriptionMaxLines: Int = 3,
+    enabled: Boolean = true,
 ) {
     SegmentedListItem(
+        modifier = if (enabled) Modifier else Modifier.alpha(0.55f),
         checked = checked,
-        onCheckedChange = onCheckedChange,
+        onCheckedChange = { value -> if (enabled) onCheckedChange(value) },
         shapes = shapes,
         colors = colors,
         supportingContent = if (description.isNotBlank()) {
@@ -252,17 +259,17 @@ fun ExtensionEmptyState(
     ) {
         Box(
             modifier = Modifier
-                .size(96.dp)
+                .size(64.dp)
                 .background(
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = MaterialShapes.Cookie9Sided.toShape(),
+                    shape = MaterialTheme.shapes.large,
                 ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(30.dp),
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }

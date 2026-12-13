@@ -11,7 +11,8 @@ import org.junit.Test
 
 class MemoryRepositoryTest {
     private val dao = FakeMemoryDAO()
-    private val repository = MemoryRepository(dao)
+    private val embeddingDao = FakeMemoryEmbeddingDAO()
+    private val repository = MemoryRepository(dao, MemoryEmbeddingRepository(embeddingDao))
     private val assistant = "assistant"
 
     private suspend fun create(path: String, content: String): MemoryFile {
@@ -95,6 +96,101 @@ class MemoryRepositoryTest {
         assertTrue(several is MemoryWriteResult.Rejected)
         assertTrue(none is MemoryWriteResult.Rejected)
         assertEquals(file.content, repository.getFile(assistant, "/topics/food.md")?.content)
+    }
+
+    @Test
+    fun `invalidating one source keeps a fact supported by another conversation`() = runBlocking {
+        val factDao = FakeMemoryFactSourceDAO()
+        val repositoryWithFacts = MemoryRepository(
+            dao,
+            factSources = MemoryFactSourceRepository(factDao),
+        )
+        val fact = "- [stated] Lives in Taipei"
+        create("/profile.md", "$fact\n")
+        val hash = me.rerere.rikkahub.data.model.memoryFactHash(fact)
+        factDao.upsertAll(
+            listOf(
+                sourceRow(hash, fact, "conversation-a", "message-a"),
+                sourceRow(hash, fact, "conversation-b", "message-b"),
+            )
+        )
+
+        repositoryWithFacts.invalidateSource("assistant", "conversation-a", "message-a")
+
+        assertEquals("$fact\n", repositoryWithFacts.getFile("assistant", "/profile.md")?.content)
+        assertEquals(listOf("conversation-b"), factDao.getForFile("assistant", "/profile.md").map { it.conversationId })
+    }
+
+    @Test
+    fun `invalidating the last source removes only its sourced fact`() = runBlocking {
+        val factDao = FakeMemoryFactSourceDAO()
+        val repositoryWithFacts = MemoryRepository(
+            dao,
+            factSources = MemoryFactSourceRepository(factDao),
+        )
+        val sourced = "- [stated] Lives in Taipei"
+        val legacy = "- [stated] Likes tea"
+        create("/profile.md", "$sourced\n$legacy\n")
+        factDao.upsertAll(
+            listOf(sourceRow(me.rerere.rikkahub.data.model.memoryFactHash(sourced), sourced, "conversation-a", "message-a"))
+        )
+
+        repositoryWithFacts.invalidateSource("assistant", "conversation-a", "message-a")
+
+        assertEquals("$legacy\n", repositoryWithFacts.getFile("assistant", "/profile.md")?.content)
+    }
+
+    private fun sourceRow(hash: String, fact: String, conversation: String, message: String) =
+        me.rerere.rikkahub.data.db.entity.MemoryFactSourceEntity(
+            assistantId = "assistant",
+            path = "/profile.md",
+            factHash = hash,
+            factText = fact,
+            conversationId = conversation,
+            nodeId = "node-$message",
+            messageId = message,
+            sourceTextHash = "source-hash-$message",
+        )
+
+    @Test
+    fun `invalidating the last source removes duplicate occurrences of its fact`() = runBlocking {
+        val factDao = FakeMemoryFactSourceDAO()
+        val repositoryWithFacts = MemoryRepository(
+            dao,
+            factSources = MemoryFactSourceRepository(factDao),
+        )
+        val sourced = "- [stated] Lives in Taipei"
+        create("/profile.md", "$sourced\n$sourced\n")
+        factDao.upsertAll(
+            listOf(sourceRow(me.rerere.rikkahub.data.model.memoryFactHash(sourced), sourced, "conversation-a", "message-a"))
+        )
+
+        repositoryWithFacts.invalidateSource("assistant", "conversation-a", "message-a")
+
+        assertEquals("", repositoryWithFacts.getFile("assistant", "/profile.md")?.content)
+    }
+
+    @Test
+    fun `deleting a memory file also deletes its cached embedding`() = runBlocking {
+        create("/topics/food.md", "content")
+        embeddingDao.upsertAll(
+            listOf(
+                me.rerere.rikkahub.data.db.entity.MemoryEmbeddingEntity(
+                    memoryId = assistant,
+                    path = "/topics/food.md",
+                    contentHash = "hash",
+                    modelId = "model",
+                    embeddingQ = "AQ==",
+                    embeddingScale = 1f,
+                    embeddingDims = 1,
+                    updatedAt = 0,
+                )
+            )
+        )
+
+        repository.deleteFile(assistant, "/topics/food.md")
+
+        assertTrue(embeddingDao.getForMemory(assistant).isEmpty())
     }
 
     @Test

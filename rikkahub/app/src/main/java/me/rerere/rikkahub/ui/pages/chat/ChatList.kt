@@ -1,6 +1,8 @@
 package me.rerere.rikkahub.ui.pages.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -116,6 +118,7 @@ fun ChatList(
     val currentPreviewMode by rememberUpdatedState(previewMode)
     val currentOnPreviewModeChange by rememberUpdatedState(onPreviewModeChange)
     val currentConversation by rememberUpdatedState(conversation)
+    val swipeToConversationMap by rememberUpdatedState(settings.displaySetting.swipeToConversationMap)
     val layoutDirection = LocalLayoutDirection.current
     val layoutDirectionSign = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
     // 概览页只在露出来的时候组合，平时不占资源
@@ -130,7 +133,7 @@ fun ChatList(
                 progress = previewProgress,
                 scope = scope,
                 layoutDirection = layoutDirection,
-                canEnterPreview = { currentConversation.messageNodes.isNotEmpty() },
+                canEnterPreview = { swipeToConversationMap && currentConversation.messageNodes.isNotEmpty() },
                 isPreviewMode = { currentPreviewMode },
                 onPreviewModeChange = { currentOnPreviewModeChange(it) },
             ),
@@ -259,18 +262,23 @@ private fun ChatListNormal(
     val conversationUpdated by rememberUpdatedState(conversation)
     val density = LocalDensity.current
     val activity = LocalContext.current as? me.rerere.rikkahub.RouteActivity
+    val currentDisplaySetting by rememberUpdatedState(settings.displaySetting)
+    val currentPadding by rememberUpdatedState(innerPadding)
+    val currentDensity by rememberUpdatedState(density)
 
-    DisposableEffect(Unit) {
+    DisposableEffect(activity, state) {
         val listener: (Boolean) -> Boolean = { isVolumeUp ->
-            if (settings.displaySetting.enableVolumeKeyScroll) {
+            if (currentDisplaySetting.enableVolumeKeyScroll) {
                 // 列表视口包含标题栏和输入区遮住的部分，翻页时只按可见区域计算
-                val coveredPx = with(density) {
-                    (innerPadding.calculateTopPadding() + 32.dp + innerPadding.calculateBottomPadding()).toPx()
+                val coveredPx = with(currentDensity) {
+                    (currentPadding.calculateTopPadding() + 32.dp + currentPadding.calculateBottomPadding()).toPx()
                 }
                 val scrollAmount = (state.layoutInfo.viewportSize.height - coveredPx) *
-                    settings.displaySetting.volumeKeyScrollRatio
-                scope.launch { state.scrollBy(if (isVolumeUp) -scrollAmount else scrollAmount) }
-                true
+                    currentDisplaySetting.volumeKeyScrollRatio
+                if (scrollAmount > 0f) {
+                    scope.launch { state.scrollBy(if (isVolumeUp) -scrollAmount else scrollAmount) }
+                }
+                scrollAmount > 0f
             } else false
         }
         activity?.volumeKeyListeners?.add(listener)
@@ -404,7 +412,16 @@ private fun ChatListNormal(
                 key = { index, item -> item.id },
             ) { index, node ->
                 Column(
-                    modifier = if (index == lastMessageIndex) Modifier.chatAnchorMinHeight(lastNodeMinHeight) else Modifier,
+                    modifier = Modifier
+                        .animateItem(
+                            fadeInSpec = tween(220),
+                            placementSpec = spring(stiffness = 700f, dampingRatio = 0.9f),
+                            fadeOutSpec = tween(160),
+                        )
+                        .then(
+                            if (index == lastMessageIndex) Modifier.chatAnchorMinHeight(lastNodeMinHeight)
+                            else Modifier,
+                        ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     ListSelectableItem(

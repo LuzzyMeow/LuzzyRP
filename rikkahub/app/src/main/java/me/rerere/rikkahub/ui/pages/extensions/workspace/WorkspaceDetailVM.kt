@@ -386,7 +386,8 @@ class WorkspaceDetailVM(
         viewModelScope.launch {
             val workspace = repository.getById(id)
             val layout = repository.layout(id)
-            _state.update { it.copy(workspace = workspace, layout = layout) }
+            val rootfsPresent = workspace?.let { repository.hasUsableRootfs(it.id) }
+            _state.update { it.copy(workspace = workspace, layout = layout, rootfsPresent = rootfsPresent) }
         }
     }
 }
@@ -394,6 +395,7 @@ class WorkspaceDetailVM(
 data class WorkspaceDetailState(
     val workspace: WorkspaceEntity? = null,
     val layout: WorkspaceLayout? = null,
+    val rootfsPresent: Boolean? = null,
     val area: WorkspaceStorageArea = WorkspaceStorageArea.FILES,
     val path: String = "",
     val entries: List<WorkspaceFileEntry> = emptyList(),

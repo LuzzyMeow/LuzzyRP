@@ -313,7 +313,7 @@ class WorkspaceManager(
     }
 
     private fun requireValidRoot(root: String) {
-        require(root.matches(ROOT_NAME_REGEX)) {
+        require(isValidRoot(root)) {
             "Invalid workspace root name: $root"
         }
     }
@@ -352,6 +352,8 @@ class WorkspaceManager(
         val KERNEL_FS_MOUNTS = listOf("/dev", "/proc", "/sys")
 
         private val ROOT_NAME_REGEX = Regex("[A-Za-z0-9._-]+")
+
+        fun isValidRoot(root: String): Boolean = root.matches(ROOT_NAME_REGEX)
 
         /** Rootfs 是否可用, 以 /bin/sh 存在为准 */
         fun isUsableRootfs(linuxDir: File): Boolean =

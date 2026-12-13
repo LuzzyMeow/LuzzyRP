@@ -11,20 +11,33 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
@@ -375,6 +388,19 @@ object ShellToolUI : ToolUIRenderer {
         val cwd = context.arguments.getStringContent("cwd")
         val stdout = content.getStringContent("stdout").orEmpty()
         val stderr = content.getStringContent("stderr").orEmpty()
+        val originalPath = content.getStringContent("rtkOriginalPath")
+        val appContext = LocalContext.current
+        var showOriginal by remember(originalPath) { mutableStateOf(false) }
+        var originalText by remember(originalPath) { mutableStateOf<String?>(null) }
+        LaunchedEffect(showOriginal, originalPath) {
+            if (showOriginal && !originalPath.isNullOrBlank() && originalText == null) {
+                originalText = withContext(Dispatchers.IO) {
+                    runCatching {
+                        File(appContext.filesDir, originalPath.removePrefix("/")).readText()
+                    }.getOrNull()
+                }
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxHeight(0.8f)
@@ -419,6 +445,36 @@ object ShellToolUI : ToolUIRenderer {
                     language = "plaintext",
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+            if (!originalPath.isNullOrBlank()) {
+                TextButton(onClick = { showOriginal = !showOriginal }) {
+                    Text(
+                        stringResource(
+                            if (showOriginal) R.string.tool_ui_hide_original
+                            else R.string.tool_ui_show_original
+                        )
+                    )
+                }
+                AnimatedVisibility(
+                    visible = showOriginal,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    val text = originalText
+                    if (text == null) {
+                        Text(
+                            text = stringResource(R.string.tool_ui_original_missing),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        HighlightCodeBlock(
+                            code = text,
+                            language = "plaintext",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
         }
     }

@@ -40,6 +40,9 @@ sealed interface MessagePartBlock {
 
     /** 成功执行的 chart_display 工具调用, 在正文中以图表卡片展示 */
     data class ChartBlock(val tool: UIMessagePart.Tool, val index: Int) : MessagePartBlock
+
+    /** 一条消息里连续的多张图片，横向排列 */
+    data class ImageGroupBlock(val images: List<UIMessagePart.Image>, val index: Int) : MessagePartBlock
 }
 
 /**
@@ -92,7 +95,37 @@ fun List<UIMessagePart>.groupMessageParts(): List<MessagePartBlock> {
         }
     }
     flushThinkingSteps()
-    return result
+    return result.groupConsecutiveImages()
+}
+
+/** 连续多张图片合并成一行；只有一张时保持原来的整块渲染。 */
+private fun List<MessagePartBlock>.groupConsecutiveImages(): List<MessagePartBlock> {
+    val output = mutableListOf<MessagePartBlock>()
+    val images = mutableListOf<UIMessagePart.Image>()
+    var startIndex = 0
+
+    fun flushImages() {
+        if (images.size >= 2) {
+            output.add(MessagePartBlock.ImageGroupBlock(images.toList(), startIndex))
+        } else {
+            images.forEach { image ->
+                output.add(MessagePartBlock.ContentBlock(image, startIndex))
+            }
+        }
+        images.clear()
+    }
+
+    forEach { block ->
+        if (block is MessagePartBlock.ContentBlock && block.part is UIMessagePart.Image) {
+            if (images.isEmpty()) startIndex = block.index
+            images.add(block.part)
+        } else {
+            flushImages()
+            output.add(block)
+        }
+    }
+    flushImages()
+    return output
 }
 
 internal fun normalizeCotMessageParts(parts: List<UIMessagePart>): List<UIMessagePart> {

@@ -35,6 +35,7 @@ import me.rerere.hugeicons.stroke.Wrench01
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -688,6 +689,24 @@ private fun ExportedChatMessage(
                     is MessagePartBlock.ChartBlock -> {
                         val spec = remember(block.tool.input) { ChartSpec.fromJson(block.tool.inputAsJson()) }
                         spec?.let { ChartCard(spec = it) }
+                    }
+
+                    is MessagePartBlock.ImageGroupBlock -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            block.images.forEach { image ->
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(image.url)
+                                        .allowHardware(false)
+                                        .crossfade(false)
+                                        .build(),
+                                    contentDescription = "Image",
+                                    modifier = Modifier
+                                        .height(120.dp)
+                                        .clip(RoundedCornerShape(12.dp)),
+                                )
+                            }
+                        }
                     }
 
                     is MessagePartBlock.ContentBlock -> {

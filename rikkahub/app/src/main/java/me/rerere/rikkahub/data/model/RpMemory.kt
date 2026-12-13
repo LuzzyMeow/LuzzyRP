@@ -75,6 +75,15 @@ data class RpMemoryRecall(
     val score: Float,
 )
 
+internal fun rankRpMemoryRecalls(
+    candidates: List<RpMemoryRecall>,
+    limit: Int,
+    minSimilarity: Float,
+): List<RpMemoryRecall> = candidates
+    .filter { it.score >= minSimilarity }
+    .sortedByDescending { it.score }
+    .take(limit)
+
 data class RpMemoryRecallTrace(
     val query: String,
     val modelId: String,

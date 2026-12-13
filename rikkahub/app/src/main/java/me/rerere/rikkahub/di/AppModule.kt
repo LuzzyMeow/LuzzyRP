@@ -6,7 +6,10 @@ import com.google.firebase.crashlytics.crashlytics
 import kotlinx.serialization.json.Json
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.ai.ChatRequestFactory
+import me.rerere.rikkahub.data.ai.MemoryFileEmbeddingManager
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
+import me.rerere.rikkahub.data.ai.rtk.RtkStatsStore
+import me.rerere.rikkahub.data.ai.compaction.CompactionStatsStore
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.phoneuse.PhoneUseManager
@@ -14,6 +17,7 @@ import me.rerere.rikkahub.service.BackgroundShellManager
 import me.rerere.rikkahub.service.ChatFloatingTracker
 import me.rerere.rikkahub.service.ChatNotificationManager
 import me.rerere.rikkahub.service.ChatService
+import me.rerere.rikkahub.service.DefaultAssistantInitializer
 import me.rerere.rikkahub.service.MediaCreationService
 import me.rerere.rikkahub.ui.floating.ChatFloatingWindows
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceTerminalSessionManager
@@ -108,6 +112,14 @@ val appModule = module {
     }
 
     single {
+        RtkStatsStore(get())
+    }
+
+    single {
+        CompactionStatsStore(get())
+    }
+
+    single {
         ChatToolFactory(
             context = get(),
             conversationRepository = get(),
@@ -116,6 +128,11 @@ val appModule = module {
             skillManager = get(),
             workspaceRepository = get(),
             backgroundShellManager = get(),
+            memoryRepository = get(),
+            rtkStats = get(),
+            craftStore = get(),
+            craftRunner = get(),
+            craftCatalog = get(),
         )
     }
 
@@ -127,14 +144,33 @@ val appModule = module {
     }
 
     single {
+        DefaultAssistantInitializer(
+            context = get(),
+            settingsStore = get(),
+            workspaceRepository = get(),
+            skillManager = get(),
+        )
+    }
+
+    single {
         ChatRequestFactory(
             context = get(),
             providerManager = get(),
             usageRecorder = get(),
             chatToolFactory = get(),
             memoryManager = get(),
+            memoryRepository = get(),
+            memoryFileEmbeddingManager = get(),
             templateTransformer = get(),
             workspaceRepository = get(),
+            compactionStats = get(),
+        )
+    }
+
+    single {
+        MemoryFileEmbeddingManager(
+            providerManager = get(),
+            repository = get(),
         )
     }
 
@@ -149,12 +185,14 @@ val appModule = module {
             memoryConsolidationScheduler = get(),
             rpMemoryManager = get(),
             rpMemoryRepository = get(),
+            memoryRepository = get(),
             translationHandler = get(),
             metaGenerator = get(),
             mcpManager = get(),
             filesManager = get(),
             folderRepository = get(),
             backgroundShellManager = get(),
+            compactionStats = get(),
         )
     }
 

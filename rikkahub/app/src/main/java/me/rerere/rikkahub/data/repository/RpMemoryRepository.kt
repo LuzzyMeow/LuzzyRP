@@ -47,6 +47,10 @@ class RpMemoryRepository(
         dao.deleteForConversation(conversationId)
     }
 
+    suspend fun deleteForAssistant(assistantId: String) {
+        dao.deleteForAssistant(assistantId)
+    }
+
     suspend fun clearAll() {
         dao.deleteAll()
     }

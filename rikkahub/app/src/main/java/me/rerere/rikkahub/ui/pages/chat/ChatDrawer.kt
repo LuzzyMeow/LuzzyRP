@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.FolderCode
 import me.rerere.hugeicons.stroke.Brain02
 import me.rerere.hugeicons.stroke.ChartColumn
 import me.rerere.hugeicons.stroke.Delete01
@@ -78,13 +79,16 @@ import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.ConversationSortOrder
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.AssistantMemoryMode
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.Folder
 import me.rerere.rikkahub.data.model.LuzzyRpPresets
+import me.rerere.rikkahub.data.model.getAssistantOf
 import me.rerere.rikkahub.data.repository.ConversationRepository
+import me.rerere.rikkahub.data.repository.MemoryRepository
+import me.rerere.rikkahub.data.repository.memoryId
 import me.rerere.rikkahub.ui.components.ai.AssistantPicker
 import me.rerere.rikkahub.ui.components.ui.BackupReminderCard
-import me.rerere.rikkahub.ui.components.ui.Greeting
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
 import androidx.compose.ui.draw.clip
 import me.rerere.rikkahub.ui.context.LocalToaster
@@ -118,6 +122,11 @@ fun ChatDrawerContent(
     val selectedFolderId by drawerVm.selectedFolderId.collectAsStateWithLifecycle()
     val memoryDreaming by drawerVm.memoryDreaming.collectAsStateWithLifecycle()
     val memoryEntries by vm.memoryEntries.collectAsStateWithLifecycle()
+    val memoryRepository = koinInject<MemoryRepository>()
+    val currentAssistant = settings.getAssistantOf(current)
+    val normalMemoryFiles by remember(currentAssistant.id) {
+        memoryRepository.getFilesFlow(currentAssistant.memoryId)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val conversationListState = rememberLazyListState(
         initialFirstVisibleItemIndex = drawerVm.scrollIndex,
         initialFirstVisibleItemScrollOffset = drawerVm.scrollOffset,
@@ -214,8 +223,10 @@ fun ChatDrawerContent(
                                 .size(LocalTextStyle.current.fontSize.toDp())
                         )
                     }
-                    Greeting(
+                    Text(
+                        text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -258,7 +269,8 @@ fun ChatDrawerContent(
     }
 
     ModalDrawerSheet(
-        modifier = Modifier.width(300.dp)
+        modifier = Modifier.width(310.dp),
+        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier.padding(8.dp),
@@ -305,18 +317,37 @@ fun ChatDrawerContent(
                 }
             )
 
-            if (settings.rpMemory.enabled) {
+            if (settings.rpMemory.enabled || currentAssistant.enableMemory) {
+                val isNormalMemory = currentAssistant.memoryMode == AssistantMemoryMode.NORMAL
                 ConversationMemoryEntry(
-                    count = memoryEntries.size,
+                    title = stringResource(
+                        if (isNormalMemory) R.string.luzzy_memory_assistant_title
+                        else R.string.luzzy_memory_current_conversation
+                    ),
+                    supporting = stringResource(
+                        if (isNormalMemory) R.string.luzzy_memory_assistant_count
+                        else R.string.luzzy_memory_current_count,
+                        if (isNormalMemory) normalMemoryFiles.size else memoryEntries.size,
+                    ),
+                    contentDescription = stringResource(
+                        if (isNormalMemory) R.string.luzzy_memory_open_assistant
+                        else R.string.luzzy_memory_open_current
+                    ),
                     onClick = {
-                        navController.navigate(Screen.ConversationMemory(current.id.toString()))
+                        navController.navigate(
+                            if (isNormalMemory) {
+                                Screen.MemorySettings(current.assistantId.toString())
+                            } else {
+                                Screen.ConversationMemory(current.id.toString())
+                            }
+                        )
                     },
                 )
             }
 
             if (memoryDreaming) {
                 MemoryDreamingEntry(
-                    onClick = { navController.navigate(Screen.MemorySettings) },
+                    onClick = { navController.navigate(Screen.MemorySettings(current.assistantId.toString())) },
                 )
             }
 
@@ -350,11 +381,11 @@ fun ChatDrawerContent(
                     icon = {
                         Icon(
                             imageVector = HugeIcons.LookTop,
-                            contentDescription = stringResource(R.string.assistant_page_title)
+                            contentDescription = null,
                         )
                     },
                     label = {
-                        Text(stringResource(R.string.assistant_page_title))
+                        Text(stringResource(R.string.studio_roles_library))
                     },
                     onClick = {
                         navController.navigate(Screen.Assistant)
@@ -364,7 +395,7 @@ fun ChatDrawerContent(
                 Box {
                     DrawerAction(
                         icon = {
-                            Icon(HugeIcons.Sparkles, "Menu")
+                            Icon(HugeIcons.Sparkles, null)
                         },
                         label = {
                             Text(stringResource(R.string.menu))
@@ -402,10 +433,10 @@ fun ChatDrawerContent(
 
                 DrawerAction(
                     icon = {
-                        Icon(HugeIcons.ChartColumn, "统计数据")
+                        Icon(HugeIcons.ChartColumn, null)
                     },
                     label = {
-                        Text("统计数据")
+                        Text(stringResource(R.string.stats_page_title))
                     },
                     onClick = {
                         navController.navigate(Screen.Stats)
@@ -694,6 +725,12 @@ private fun DrawerActions(navController: Navigator) {
 
         // 媒体创作入口
         DrawerEntry(
+            icon = HugeIcons.FolderCode,
+            text = stringResource(R.string.studio_work),
+            onClick = { navController.navigate(Screen.Workspaces) },
+        )
+
+        DrawerEntry(
             icon = HugeIcons.ImageToVideo,
             text = stringResource(R.string.media_creation_title),
             onClick = { navController.navigate(Screen.MediaCreationSessions) },
@@ -723,7 +760,7 @@ private fun DrawerEntry(
             .fillMaxWidth()
             .padding(horizontal = 4.dp),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -797,7 +834,9 @@ private fun MemoryDreamingEntry(onClick: () -> Unit) {
 
 @Composable
 private fun ConversationMemoryEntry(
-    count: Int,
+    title: String,
+    supporting: String,
+    contentDescription: String,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -817,17 +856,17 @@ private fun ConversationMemoryEntry(
         ) {
             Icon(
                 imageVector = HugeIcons.Brain02,
-                contentDescription = stringResource(R.string.luzzy_memory_open_current),
+                contentDescription = contentDescription,
                 modifier = Modifier.size(18.dp),
                 tint = MaterialTheme.colorScheme.primary,
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(R.string.luzzy_memory_current_conversation),
+                    text = title,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = stringResource(R.string.luzzy_memory_current_count, count),
+                    text = supporting,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

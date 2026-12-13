@@ -66,7 +66,9 @@ import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.ImageUpload
 import me.rerere.hugeicons.stroke.InLove
 import me.rerere.hugeicons.stroke.LookTop
+import me.rerere.hugeicons.stroke.MagicWand01
 import me.rerere.hugeicons.stroke.McpServer
+import me.rerere.hugeicons.stroke.Package01
 import me.rerere.hugeicons.stroke.Megaphone01
 import me.rerere.hugeicons.stroke.Moon02
 import me.rerere.hugeicons.stroke.Package
@@ -84,12 +86,16 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.isNotConfigured
 import me.rerere.rikkahub.data.files.FilesManager
+import me.rerere.rikkahub.data.model.LuzzyRpPresets
 import me.rerere.rikkahub.data.sync.importer.LocalImportScanner
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceButtons
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceLabel
+import me.rerere.rikkahub.ui.components.ui.StudioHeading
+import me.rerere.rikkahub.ui.components.ui.UIAvatar
+import me.rerere.rikkahub.ui.pages.chat.UserSettingsDialog
 import me.rerere.rikkahub.ui.components.ui.permission.LocalNetworkPermissionCard
 import me.rerere.rikkahub.ui.components.ui.permission.NotificationPermissionCard
 import me.rerere.rikkahub.ui.components.ui.permission.rememberLocalNetworkPermissionState
@@ -97,7 +103,6 @@ import me.rerere.rikkahub.ui.components.ui.permission.rememberNotificationPermis
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.hooks.rememberColorMode
 import me.rerere.rikkahub.ui.theme.ColorMode
-import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.joinQQGroup
 import me.rerere.rikkahub.utils.openUrl
 import me.rerere.rikkahub.utils.plus
@@ -122,6 +127,7 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
     }
     val localNetworkPermission = rememberLocalNetworkPermissionState()
     val notificationPermission = rememberNotificationPermissionState()
+    var showUserSettings by remember { mutableStateOf(false) }
 
     if (!settings.init && launchCount > 100 && (launchCount - settings.sponsorAlertDismissedAt) >= 50) {
         AlertDialog(
@@ -159,17 +165,27 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                     BackButton()
                 },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                )
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor
+        containerColor = MaterialTheme.colorScheme.surface
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = innerPadding + PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            item("settings-heading") {
+                StudioHeading(
+                    title = stringResource(R.string.app_name),
+                    description = stringResource(R.string.studio_settings_desc),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                )
+            }
             if (settings.isNotConfigured()) {
                 item {
                     ProviderConfigWarningCard(
@@ -205,6 +221,26 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                 CardGroup(
                     title = { Text(stringResource(R.string.setting_page_general_settings)) },
                 ) {
+                    item(
+                        onClick = { showUserSettings = true },
+                        leadingContent = {
+                            UIAvatar(
+                                name = settings.displaySetting.userNickname.ifBlank {
+                                    stringResource(R.string.user_default_name)
+                                },
+                                value = settings.displaySetting.userAvatar,
+                                modifier = Modifier.size(40.dp),
+                            )
+                        },
+                        supportingContent = { Text(stringResource(R.string.luzzy_user_settings_entry_desc)) },
+                        headlineContent = {
+                            Text(
+                                settings.displaySetting.userNickname.ifBlank {
+                                    stringResource(R.string.user_default_name)
+                                }
+                            )
+                        },
+                    )
                     formItem {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -247,6 +283,12 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         leadingContent = { CardGroupIcon(HugeIcons.LookTop, containerColor = containerColor, contentColor = contentColor) },
                         supportingContent = { Text(stringResource(R.string.setting_page_assistant_desc)) },
                         headlineContent = { Text(stringResource(R.string.setting_page_assistant)) },
+                    )
+                    item(
+                        onClick = { navController.navigate(Screen.SettingUiScripts) },
+                        leadingContent = { CardGroupIcon(HugeIcons.MagicWand01, containerColor = containerColor, contentColor = contentColor) },
+                        supportingContent = { Text(stringResource(R.string.ui_script_settings_desc)) },
+                        headlineContent = { Text(stringResource(R.string.ui_script_page_title)) },
                     )
                 }
             }
@@ -303,7 +345,7 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         headlineContent = { Text(stringResource(R.string.setting_page_default_model)) },
                     )
                     item(
-                        onClick = { navController.navigate(Screen.MemorySettings) },
+                        onClick = { navController.navigate(Screen.MemorySettings()) },
                         leadingContent = { CardGroupIcon(HugeIcons.Book02, containerColor = containerColor, contentColor = contentColor) },
                         supportingContent = { Text(stringResource(R.string.luzzy_memory_desc)) },
                         headlineContent = { Text(stringResource(R.string.luzzy_memory_title)) },
@@ -337,6 +379,12 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         leadingContent = { CardGroupIcon(HugeIcons.McpServer, containerColor = containerColor, contentColor = contentColor) },
                         supportingContent = { Text(stringResource(R.string.setting_page_mcp_desc)) },
                         headlineContent = { Text(stringResource(R.string.setting_page_mcp)) },
+                    )
+                    item(
+                        onClick = { navController.navigate(Screen.SettingCraft) },
+                        leadingContent = { CardGroupIcon(HugeIcons.Package01, containerColor = containerColor, contentColor = contentColor) },
+                        supportingContent = { Text(stringResource(R.string.setting_craft_intro)) },
+                        headlineContent = { Text(stringResource(R.string.setting_page_craft)) },
                     )
                     item(
                         onClick = { navController.navigate(Screen.SettingWeb) },
@@ -474,6 +522,25 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                 }
             }
         }
+    }
+
+    if (showUserSettings) {
+        UserSettingsDialog(
+            settings = settings.displaySetting,
+            onDismiss = { showUserSettings = false },
+            onSave = { updated ->
+                vm.updateSettings { current ->
+                    current.copy(
+                        displaySetting = updated,
+                        modeInjections = LuzzyRpPresets.applyPerspective(
+                            current.modeInjections,
+                            updated.userNarrativePerspective,
+                        ),
+                    )
+                }
+                showUserSettings = false
+            },
+        )
     }
 }
 

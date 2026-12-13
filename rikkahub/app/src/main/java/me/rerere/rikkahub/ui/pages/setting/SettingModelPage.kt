@@ -35,6 +35,8 @@ import me.rerere.hugeicons.stroke.Translate
 import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.Settings
+import me.rerere.rikkahub.data.datastore.findModelById
+import me.rerere.rikkahub.data.datastore.resolvedChatModelId
 import me.rerere.rikkahub.ui.components.ai.ModelField
 import me.rerere.rikkahub.ui.components.ai.ModelListSheet
 import me.rerere.rikkahub.ui.components.ai.ModelListState
@@ -68,13 +70,16 @@ fun SettingModelPage(vm: SettingVM = koinViewModel()) {
     val pagerState = rememberPagerState { ModelSettingTab.entries.size }
 
     Scaffold(
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.setting_model_page_title)) },
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -126,12 +131,12 @@ fun SettingModelPage(vm: SettingVM = koinViewModel()) {
 private fun ModelSettingsPage(settings: Settings, vm: SettingVM, contentPadding: PaddingValues) {
     // CardGroup 里放不了弹窗，各项的选择状态先在这里建好，弹窗统一放在列表后面
     val chatModel = rememberModelListState(
-        modelId = settings.chatModelId,
+        modelId = settings.resolvedChatModelId,
         providers = settings.providers,
         type = ModelType.CHAT,
     )
     val fastModel = rememberModelListState(
-        modelId = settings.fastModelId,
+        modelId = settings.fastModelId?.takeIf { settings.findModelById(it) != null },
         providers = settings.providers,
         type = ModelType.CHAT,
     )
@@ -141,12 +146,12 @@ private fun ModelSettingsPage(settings: Settings, vm: SettingVM, contentPadding:
         type = ModelType.CHAT,
     )
     val translateModel = rememberModelListState(
-        modelId = settings.translateModeId,
+        modelId = settings.translateModeId?.takeIf { settings.findModelById(it) != null },
         providers = settings.providers,
         type = ModelType.CHAT,
     )
     val ocrModel = rememberModelListState(
-        modelId = settings.ocrModelId,
+        modelId = settings.ocrModelId?.takeIf { settings.findModelById(it) != null },
         providers = settings.providers,
         type = ModelType.CHAT,
     )
@@ -182,6 +187,8 @@ private fun ModelSettingsPage(settings: Settings, vm: SettingVM, contentPadding:
                     state = fastModel,
                     iconContainerColor = containerColor,
                     iconContentColor = contentColor,
+                    placeholder = R.string.setting_model_page_follow_chat_model,
+                    onClear = { vm.updateSettings { latest -> latest.copy(fastModelId = null) } },
                 )
                 item(
                     headlineContent = { Text(stringResource(R.string.assistant_page_thinking_budget)) },
@@ -253,6 +260,8 @@ private fun ModelSettingsPage(settings: Settings, vm: SettingVM, contentPadding:
                     state = translateModel,
                     iconContainerColor = containerColor,
                     iconContentColor = contentColor,
+                    placeholder = R.string.setting_model_page_follow_chat_model,
+                    onClear = { vm.updateSettings { latest -> latest.copy(translateModeId = null) } },
                 )
                 modelItem(
                     icon = HugeIcons.ScanText,
@@ -261,6 +270,8 @@ private fun ModelSettingsPage(settings: Settings, vm: SettingVM, contentPadding:
                     state = ocrModel,
                     iconContainerColor = containerColor,
                     iconContentColor = contentColor,
+                    placeholder = R.string.setting_model_page_follow_chat_model,
+                    onClear = { vm.updateSettings { latest -> latest.copy(ocrModelId = null) } },
                 )
             }
         }

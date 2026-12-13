@@ -76,26 +76,26 @@ fun lightExtendColors(): ExtendColors = ExtendColors(
     red8 = Color(161, 21, 30),
     red9 = Color(119, 8, 19),
     red10 = Color(77, 0, 10),
-    orange1 = Color(255, 247, 232),
-    orange2 = Color(255, 228, 186),
-    orange3 = Color(255, 207, 139),
-    orange4 = Color(255, 182, 93),
-    orange5 = Color(255, 154, 46),
-    orange6 = Color(255, 125, 0),
-    orange7 = Color(210, 95, 0),
-    orange8 = Color(166, 69, 0),
-    orange9 = Color(121, 46, 0),
-    orange10 = Color(77, 27, 0),
-    green1 = Color(232, 255, 234),
-    green2 = Color(175, 240, 181),
-    green3 = Color(123, 225, 136),
-    green4 = Color(76, 210, 99),
-    green5 = Color(35, 195, 67),
-    green6 = Color(0, 180, 42),
-    green7 = Color(0, 154, 41),
-    green8 = Color(0, 128, 38),
-    green9 = Color(0, 102, 34),
-    green10 = Color(0, 77, 28),
+    orange1 = Color(250, 242, 230),
+    orange2 = Color(244, 222, 193),
+    orange3 = Color(235, 199, 157),
+    orange4 = Color(224, 174, 123),
+    orange5 = Color(207, 148, 91),
+    orange6 = Color(187, 121, 64),
+    orange7 = Color(153, 94, 48),
+    orange8 = Color(120, 70, 35),
+    orange9 = Color(88, 48, 24),
+    orange10 = Color(58, 29, 14),
+    green1 = Color(239, 246, 235),
+    green2 = Color(215, 231, 208),
+    green3 = Color(188, 215, 181),
+    green4 = Color(157, 195, 151),
+    green5 = Color(125, 174, 122),
+    green6 = Color(94, 151, 96),
+    green7 = Color(72, 124, 77),
+    green8 = Color(54, 99, 61),
+    green9 = Color(38, 75, 45),
+    green10 = Color(25, 53, 31),
     blue1 = Color(232, 247, 255),
     blue2 = Color(195, 231, 254),
     blue3 = Color(159, 212, 253),
@@ -129,26 +129,26 @@ fun darkExtendColors(): ExtendColors = ExtendColors(
     red8 = Color(251, 176, 167),
     red9 = Color(253, 209, 202),
     red10 = Color(255, 240, 236),
-    orange1 = Color(77, 27, 0),
-    orange2 = Color(121, 48, 4),
-    orange3 = Color(166, 75, 10),
-    orange4 = Color(210, 105, 19),
-    orange5 = Color(255, 141, 31),
-    orange6 = Color(255, 150, 38),
-    orange7 = Color(255, 179, 87),
-    orange8 = Color(255, 205, 135),
-    orange9 = Color(255, 227, 184),
-    orange10 = Color(255, 247, 232),
-    green1 = Color(0, 77, 28),
-    green2 = Color(4, 102, 37),
-    green3 = Color(10, 128, 45),
-    green4 = Color(18, 154, 55),
-    green5 = Color(29, 180, 64),
-    green6 = Color(39, 195, 70),
-    green7 = Color(80, 210, 102),
-    green8 = Color(126, 225, 139),
-    green9 = Color(178, 240, 183),
-    green10 = Color(235, 255, 236),
+    orange1 = Color(58, 29, 14),
+    orange2 = Color(88, 48, 24),
+    orange3 = Color(120, 70, 35),
+    orange4 = Color(153, 94, 48),
+    orange5 = Color(187, 121, 64),
+    orange6 = Color(207, 148, 91),
+    orange7 = Color(224, 174, 123),
+    orange8 = Color(235, 199, 157),
+    orange9 = Color(244, 222, 193),
+    orange10 = Color(250, 242, 230),
+    green1 = Color(25, 53, 31),
+    green2 = Color(38, 75, 45),
+    green3 = Color(54, 99, 61),
+    green4 = Color(72, 124, 77),
+    green5 = Color(94, 151, 96),
+    green6 = Color(125, 174, 122),
+    green7 = Color(157, 195, 151),
+    green8 = Color(188, 215, 181),
+    green9 = Color(215, 231, 208),
+    green10 = Color(239, 246, 235),
     blue1 = Color(0, 26, 77),
     blue2 = Color(5, 47, 120),
     blue3 = Color(19, 76, 163),
@@ -176,20 +176,20 @@ object CustomColors {
 
     val topBarColors: TopAppBarColors
         @Composable get() {
-            return if (!LocalDarkMode.current) TopAppBarDefaults.topAppBarColors(
-                containerColor = colorScheme.surfaceContainer,
-                scrolledContainerColor = colorScheme.surfaceContainer
-            ) else TopAppBarDefaults.topAppBarColors()
+            return TopAppBarDefaults.topAppBarColors(
+                containerColor = colorScheme.background,
+                scrolledContainerColor = colorScheme.surfaceContainerLow,
+            )
         }
 
     val cardColors: CardColors
         @Composable get() = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainer)
 
     val cardColorsOnSurfaceContainer: CardColors
-        @Composable get() = CardDefaults.cardColors(containerColor = colorScheme.surfaceBright)
+        @Composable get() = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLowest)
 
     val listItemColors: ListItemColors
-        @Composable get() = ListItemDefaults.colors(containerColor = colorScheme.surfaceBright)
+        @Composable get() = ListItemDefaults.colors(containerColor = colorScheme.surfaceContainerLowest)
 
     // 浅色模式下页面背景和悬浮工具栏默认的底色相同，用强调色的版本才分得开
     val floatingToolbarColors: FloatingToolbarColors

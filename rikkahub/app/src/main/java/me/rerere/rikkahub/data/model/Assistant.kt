@@ -31,6 +31,9 @@ data class Assistant(
     val enableMemory: Boolean = false,
     val useGlobalMemory: Boolean = false, // 使用全局共享记忆而非助手隔离记忆
     val autoConsolidateMemory: Boolean = true, // 对话停下来后在后台自动整理记忆; 关闭后只能手动整理
+    val memoryMode: AssistantMemoryMode = AssistantMemoryMode.RP, // RP: 单会话逐轮总结; NORMAL: RikkaHub 式角色级记忆库
+    val memoryModeChosen: Boolean = false, // 建卡或导卡时已选定记忆类别，之后不可再改
+    val memoryEmbeddingModelId: Uuid? = null, // 普通模式的可选向量模型，未选择时不做召回
     val enableRecentChatsReference: Boolean = false,
     val messageTemplate: String = "{{ message }}",
     val presetMessages: List<UIMessage> = emptyList(),
@@ -59,11 +62,29 @@ data class Assistant(
     val imageAssets: Map<String, String> = emptyMap(), // 角色卡 <img="名称"> 占位符到本地图片的映射
     val modeInjectionIds: Set<Uuid> = emptySet(), // 关联的模式注入 ID
     val lorebookIds: Set<Uuid> = emptySet(), // 关联的 Lorebook ID
+    val uiScriptIds: Set<Uuid> = emptySet(), // 关联的 UI 脚本 ID
     val enabledSkills: Set<String> = emptySet(), // 启用的 skill 名称列表
     val enableTimeReminder: Boolean = false, // 时间间隔提醒注入
     val timeReminderIntervalMinutes: Int = 60, // 时间提醒间隔（分钟，至少 1 分钟）
     val allowConversationSystemPrompt: Boolean = false, // 允许对话单独重写 system prompt
+    val isBuiltIn: Boolean = false, // 内置默认助手，固定项只读
+    val defaultEmbeddingPicked: Boolean = false, // 默认助手是否已经自动选过向量模型
+    val builtInSkillsSeen: Set<String> = emptySet(), // 默认助手已经自动启用过的内置 Skill
 )
+
+@Serializable
+enum class AssistantMemoryMode {
+    RP,
+    NORMAL,
+}
+
+/** 建卡时选定过类别的角色不允许再改，内置助手的类别也固定。 */
+fun Assistant.withLockedMemoryMode(requested: Assistant): Assistant =
+    if ((memoryModeChosen || isBuiltIn) && requested.memoryMode != memoryMode) {
+        requested.copy(memoryMode = memoryMode)
+    } else {
+        requested
+    }
 
 fun Assistant.withRpCardDefaults(clearUserFeatures: Boolean = true): Assistant = copy(
     localTools = (localTools + LocalToolOption.RpGrep + LocalToolOption.RpRandom).distinct(),

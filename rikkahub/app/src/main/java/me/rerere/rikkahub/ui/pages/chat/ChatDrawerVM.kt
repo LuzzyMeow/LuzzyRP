@@ -27,6 +27,8 @@ import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.datastore.ConversationSortOrder
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.datastore.getAssistantById
+import me.rerere.rikkahub.data.model.AssistantMemoryMode
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.Folder
 import me.rerere.rikkahub.data.repository.ConversationRepository
@@ -67,7 +69,12 @@ class ChatDrawerVM(
     // 当前助手的记忆是否正在后台整理
     val memoryDreaming: StateFlow<Boolean> = settingsStore.settingsFlow
         .map { settings ->
-            settings.getCurrentAssistant().id.toString().takeIf { settings.rpMemory.enabled }
+            val assistant = settings.getCurrentAssistant()
+            val enabled = when (assistant.memoryMode) {
+                AssistantMemoryMode.RP -> settings.rpMemory.enabled
+                AssistantMemoryMode.NORMAL -> assistant.enableMemory
+            }
+            assistant.id.toString().takeIf { enabled }
         }
         .distinctUntilChanged()
         .flatMapLatest { memoryId ->

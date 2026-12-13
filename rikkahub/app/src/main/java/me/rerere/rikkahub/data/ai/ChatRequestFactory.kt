@@ -25,6 +25,8 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.limitContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
+import me.rerere.rikkahub.data.ai.prompts.buildMemoryPrompt
+import me.rerere.rikkahub.data.ai.uiscript.UiScriptVariableEngine
 import me.rerere.rikkahub.data.ai.transformers.Base64ImageToLocalFileTransformer
 import me.rerere.rikkahub.data.ai.transformers.DocumentAsPromptTransformer
 import me.rerere.rikkahub.data.ai.transformers.InputMessageTransformer
@@ -32,6 +34,7 @@ import me.rerere.rikkahub.data.ai.transformers.OcrTransformer
 import me.rerere.rikkahub.data.ai.transformers.OutputMessageTransformer
 import me.rerere.rikkahub.data.ai.transformers.PlaceholderTransformer
 import me.rerere.rikkahub.data.ai.transformers.PromptInjectionTransformer
+import me.rerere.rikkahub.data.ai.transformers.RegexInputTransformer
 import me.rerere.rikkahub.data.ai.transformers.RegexOutputTransformer
 import me.rerere.rikkahub.data.ai.transformers.TemplateTransformer
 import me.rerere.rikkahub.data.ai.transformers.ThinkTagTransformer
@@ -42,10 +45,18 @@ import me.rerere.rikkahub.data.ai.transformers.onGenerationFinish
 import me.rerere.rikkahub.data.ai.transformers.transformThinkTags
 import me.rerere.rikkahub.data.ai.transformers.transforms
 import me.rerere.rikkahub.data.ai.transformers.visualTransforms
+import me.rerere.rikkahub.data.ai.compaction.CompactionBudgetCalculator
+import me.rerere.rikkahub.data.ai.compaction.CompactionEstimator
+import me.rerere.rikkahub.data.ai.compaction.CompactionMasker
+import me.rerere.rikkahub.data.ai.compaction.CompactionProfiles
+import me.rerere.rikkahub.data.ai.compaction.CompactionSnip
+import me.rerere.rikkahub.data.ai.compaction.CompactionStatsStore
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.AssistantMemoryMode
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.model.RpMemoryEntry
 import me.rerere.rikkahub.data.model.RpMemoryRecall
 import me.rerere.rikkahub.data.model.RpMemoryRecallTrace
@@ -54,6 +65,8 @@ import me.rerere.rikkahub.data.model.getChatModelOf
 import me.rerere.rikkahub.data.model.stripRpMemoryCitations
 import me.rerere.rikkahub.data.model.withoutUiOnlyMemoryEmbedding
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
+import me.rerere.rikkahub.data.repository.MemoryRepository
+import me.rerere.rikkahub.data.repository.memoryId
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
@@ -76,6 +89,8 @@ class ChatTurnContext(
     val memoryEntries: List<RpMemoryEntry>,
     val memoryRecalls: List<RpMemoryRecall>,
     val memoryRecallTrace: RpMemoryRecallTrace?,
+    val memoryFiles: List<MemoryFile> = emptyList(),
+    val memoryFileRecall: MemoryFileRecallTrace? = null,
     val tools: List<Tool>,
 )
 
@@ -86,8 +101,11 @@ class ChatRequestFactory(
     private val usageRecorder: UsageRecorder,
     private val chatToolFactory: ChatToolFactory,
     private val memoryManager: RpMemoryManager,
+    private val memoryRepository: MemoryRepository,
+    private val memoryFileEmbeddingManager: MemoryFileEmbeddingManager,
     templateTransformer: TemplateTransformer,
     workspaceRepository: WorkspaceRepository,
+    private val compactionStats: CompactionStatsStore? = null,
 ) {
     private val inputTransformers: List<InputMessageTransformer> = listOf(
         TimeReminderTransformer,
@@ -98,6 +116,7 @@ class ChatRequestFactory(
         OcrTransformer,
         templateTransformer,
         WorkspaceReminderTransformer(workspaceRepository),
+        RegexInputTransformer,
     )
 
     private val outputTransformers: List<OutputMessageTransformer> = listOf(
@@ -113,8 +132,15 @@ class ChatRequestFactory(
         val model = settings.getChatModelOf(conversation)
             ?: throw IllegalStateException("No chat model selected")
         val provider = model.findProvider(settings.providers) ?: error("Provider not found")
-        val memoryEntries = if (settings.rpMemory.enabled) {
+        val rpMemoryActive = assistant.memoryMode == AssistantMemoryMode.RP && settings.rpMemory.enabled
+        val normalMemoryActive = assistant.memoryMode == AssistantMemoryMode.NORMAL && assistant.enableMemory
+        val memoryEntries = if (rpMemoryActive) {
             memoryManager.loadEntries(conversation.id.toString())
+        } else {
+            emptyList()
+        }
+        val memoryFiles = if (normalMemoryActive) {
+            memoryRepository.getFiles(assistant.memoryId)
         } else {
             emptyList()
         }
@@ -122,7 +148,7 @@ class ChatRequestFactory(
             .lastOrNull { it.role == MessageRole.USER }
             ?.toText()
             .orEmpty()
-        val memoryRecallTrace = if (settings.rpMemory.enabled && latestUserText.isNotBlank()) {
+        val memoryRecallTrace = if (rpMemoryActive && latestUserText.isNotBlank()) {
             val activeMessageIds = conversation.currentMessages
                 .filter { it.role == MessageRole.ASSISTANT }
                 .mapTo(hashSetOf()) { it.id.toString() }
@@ -132,6 +158,22 @@ class ChatRequestFactory(
                 settings = settings,
                 entries = memoryEntries,
                 activeMessageIds = activeMessageIds,
+            )
+        } else {
+            null
+        }
+        val memoryFileRecall = if (
+            normalMemoryActive &&
+            latestUserText.isNotBlank() &&
+            assistant.memoryEmbeddingModelId != null &&
+            memoryFiles.isNotEmpty()
+        ) {
+            memoryFileEmbeddingManager.recall(
+                memoryId = assistant.memoryId,
+                query = latestUserText,
+                files = memoryFiles,
+                settings = settings,
+                modelId = checkNotNull(assistant.memoryEmbeddingModelId),
             )
         } else {
             null
@@ -147,6 +189,8 @@ class ChatRequestFactory(
             memoryEntries = memoryEntries,
             memoryRecalls = memoryRecallTrace?.recalls.orEmpty(),
             memoryRecallTrace = memoryRecallTrace,
+            memoryFiles = memoryFiles,
+            memoryFileRecall = memoryFileRecall,
             tools = chatToolFactory.createTools(
                 settings = settings,
                 assistant = assistant,
@@ -290,6 +334,11 @@ class ChatRequestFactory(
                     append(effectiveSystemPrompt)
                 }
 
+                if (assistant.memoryMode == AssistantMemoryMode.NORMAL && assistant.enableMemory) {
+                    appendLine()
+                    append(buildMemoryPrompt(turn.memoryFiles))
+                }
+
                 if (memoryInContext) {
                     appendLine()
                     append(rpMemoryCitationInstruction)
@@ -299,13 +348,23 @@ class ChatRequestFactory(
                     appendLine()
                     append(tool.systemPrompt(turn.model, cleanMessages))
                 }
+                append(UiScriptVariableEngine.mainModelInstruction(turn.settings, assistant))
             }
             if (system.isNotBlank()) {
                 add(UIMessage.system(prompt = system).copy(isSynthetic = true))
             }
+            val weaveEnabled = CompactionProfiles.weaveEnabled(assistant.memoryMode)
+            val compacted = memoryManager.compactMessages(cleanMessages, turn.settings, turn.memoryEntries)
+            val afterCompaction = applyWeaveCompaction(
+                messages = compacted,
+                memoryMode = assistant.memoryMode,
+                contextLength = turn.model.contextLength,
+                stats = compactionStats,
+            )
             addAll(
-                memoryManager.compactMessages(cleanMessages, turn.settings, turn.memoryEntries)
-                    .limitContext(assistant.contextMessageLimit)
+                afterCompaction
+                    // RP 记忆模式只丢弃检查点之前的原文, 不按消息条数裁剪
+                    .limitContext(if (weaveEnabled) assistant.contextMessageLimit else 0)
                     .withContinuationHint()
             )
         }.transforms(
@@ -317,7 +376,8 @@ class ChatRequestFactory(
             processingStatus = processingStatus,
             workspaceCwd = turn.workspaceCwd,
         ).expandNotices().let { transformed ->
-            memoryManager.applyEnhancedRecall(transformed, turn.memoryRecalls)
+            val withRpRecall = memoryManager.applyEnhancedRecall(transformed, turn.memoryRecalls)
+            memoryFileEmbeddingManager.applyRecall(withRpRecall, turn.memoryFileRecall?.recalls.orEmpty())
         }
         val params = TextGenerationParams(
             model = turn.model,
@@ -339,6 +399,28 @@ class ChatRequestFactory(
         )
         return StepRequest(requestMessages, params)
     }
+}
+
+internal fun applyWeaveCompaction(
+    messages: List<UIMessage>,
+    memoryMode: AssistantMemoryMode,
+    contextLength: Int,
+    stats: CompactionStatsStore?,
+): List<UIMessage> {
+    if (!CompactionProfiles.weaveEnabled(memoryMode)) return messages
+    val masked = CompactionMasker.mask(messages)
+    if (masked.maskedCount > 0) {
+        stats?.recordMask(masked.maskedCount, masked.savedChars)
+    }
+    val budget = CompactionBudgetCalculator.compute(contextLength)
+    if (CompactionEstimator.estimateMessages(masked.messages) >= budget.hardLimit) {
+        val snipped = CompactionSnip.snip(masked.messages)
+        if (snipped.applied) {
+            stats?.recordSnip(snipped.savedTokens)
+        }
+        return snipped.messages
+    }
+    return masked.messages
 }
 
 internal fun resolveToolChoice(

@@ -55,19 +55,19 @@ class RichHtmlSplitTest {
     }
 
     @Test
-    fun keepsIncompletePanelAsMarkdown() {
+    fun detectsPanel() {
+        assertTrue(containsHtmlPanel("<div>panel</div>"))
+        assertFalse(containsHtmlPanel("plain markdown"))
+    }
+
+    @Test
+    fun keepsIncompletePanelAsHtml() {
         val text = "<div>unfinished"
 
         val segments = splitRichSegments(text)
 
         assertEquals(1, segments.size)
-        assertNull(segments.single().html)
-        assertEquals(text, segments.single().markdown)
-    }
-
-    @Test
-    fun detectsPanel() {
-        assertTrue(containsHtmlPanel("<div>panel</div>"))
-        assertFalse(containsHtmlPanel("plain markdown"))
+        assertNull(segments.single().markdown)
+        assertEquals(text, segments.single().html)
     }
 }

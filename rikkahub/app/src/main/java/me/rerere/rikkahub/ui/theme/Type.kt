@@ -11,7 +11,17 @@ import androidx.compose.ui.unit.sp
 import me.rerere.rikkahub.R
 
 val base = Typography()
-val Typography = Typography(AlibabaPuHuiTi)
+private val studioType = Typography(AlibabaPuHuiTi)
+val Typography = studioType.copy(
+    displaySmall = studioType.displaySmall.copy(fontWeight = FontWeight.Bold, lineHeight = 44.sp),
+    headlineLarge = studioType.headlineLarge.copy(fontWeight = FontWeight.Bold, lineHeight = 40.sp),
+    headlineMedium = studioType.headlineMedium.copy(fontWeight = FontWeight.Medium, lineHeight = 36.sp),
+    titleLarge = studioType.titleLarge.copy(fontSize = 21.sp, fontWeight = FontWeight.Medium),
+    titleMedium = studioType.titleMedium.copy(fontWeight = FontWeight.Medium),
+    bodyLarge = studioType.bodyLarge.copy(lineHeight = 25.sp, letterSpacing = 0.sp),
+    bodyMedium = studioType.bodyMedium.copy(lineHeight = 21.sp, letterSpacing = 0.sp),
+    labelMedium = studioType.labelMedium.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.25.sp),
+)
 
 // Set of Material typography styles to start with
 //val Typography = Typography(

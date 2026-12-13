@@ -26,8 +26,8 @@ android {
         applicationId = "com.luzzymeow.luzzyrp.rikkahub"
         minSdk = 26
         targetSdk = 37
-        versionCode = 48
-        versionName = "1.0.47"
+        versionCode = 127
+        versionName = "1.1.19"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -109,6 +109,9 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
     sourceSets {
         getByName("androidTest").assets.srcDirs("$projectDir/schemas")
@@ -333,6 +336,11 @@ dependencies {
 
     // sqlite-android (requery SQLite for Android)
     implementation(libs.sqlite.android)
+
+    // Lua 5.4 runtime for RisuAI/CharX trigger scripts
+    implementation(libs.luajava.lua54)
+    runtimeOnly("party.iroiro.luajava:android:4.0.2:lua54@aar")
+    testRuntimeOnly("party.iroiro.luajava:lua54-platform:4.0.2:natives-desktop")
 
     // modules
     implementation(project(":ai"))

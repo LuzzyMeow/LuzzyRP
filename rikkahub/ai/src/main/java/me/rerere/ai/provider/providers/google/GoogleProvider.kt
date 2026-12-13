@@ -155,17 +155,21 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
                 val models = bodyObject["models"]?.jsonArray ?: return@withContext emptyList()
 
                 models.mapNotNull {
-                    val modelObject = it.jsonObject
+                    val modelObject = it as? JsonObject ?: return@mapNotNull null
 
                     // 忽略非chat/embedding模型
                     val supportedGenerationMethods =
-                        modelObject["supportedGenerationMethods"]!!.jsonArray
-                            .map { method -> method.jsonPrimitive.content }
+                        (modelObject["supportedGenerationMethods"] as? JsonArray)
+                            ?.mapNotNull { method -> (method as? JsonPrimitive)?.contentOrNull }
+                            ?: return@mapNotNull null
                     if ("generateContent" !in supportedGenerationMethods && "embedContent" !in supportedGenerationMethods) {
                         return@mapNotNull null
                     }
 
-                    val modelId = modelObject["name"]!!.jsonPrimitive.content.substringAfter("/")
+                    val modelId = (modelObject["name"] as? JsonPrimitive)?.contentOrNull
+                        ?.substringAfter("/")
+                        ?.takeIf { id -> id.isNotBlank() }
+                        ?: return@mapNotNull null
                     Model(
                         modelId = modelId,
                         // 部分兼容接口不返回 displayName，回退到 modelId

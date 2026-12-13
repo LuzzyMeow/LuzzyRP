@@ -159,11 +159,14 @@ fun PromptPage(initialTab: Int = 0, vm: PromptVM = koinViewModel()) {
                     )
                 },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -348,7 +351,7 @@ private fun ModeInjectionCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = CustomColors.listItemColors.containerColor
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
     ) {
         Row(
@@ -757,7 +760,7 @@ private fun LorebookCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = CustomColors.listItemColors.containerColor
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
     ) {
         Row(
@@ -954,7 +957,8 @@ private fun LorebookEditSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                val avatarAssistants = assistants.filter { it.avatar is Avatar.Image }
+                // 内置默认助手固定不使用世界书，不出现在绑定列表里
+                val avatarAssistants = assistants.filter { it.avatar is Avatar.Image && !it.isBuiltIn }
                 if (avatarAssistants.isEmpty()) {
                     Text(
                         text = stringResource(R.string.lorebook_bound_characters_empty),

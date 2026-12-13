@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.gestures.Orientation
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -86,11 +84,10 @@ fun Toaster(
                 }
                 AnimatedVisibility(
                     visibleState = item.visibleState,
-                    enter = slideInVertically(motionScheme.defaultSpatialSpec()) { -it } +
+                    enter = slideInVertically(motionScheme.fastSpatialSpec()) { -it / 4 } +
                         expandVertically(motionScheme.defaultSpatialSpec(), expandFrom = Alignment.Top) +
                         fadeIn(motionScheme.defaultEffectsSpec()),
                     exit = shrinkVertically(motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.Top) +
-                        scaleOut(motionScheme.fastEffectsSpec(), targetScale = 0.9f) +
                         fadeOut(motionScheme.fastEffectsSpec()),
                 ) {
                     ToastContent(
@@ -120,10 +117,10 @@ private fun ToastContent(
 
     Surface(
         onClick = onDismiss,
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.medium,
         color = colors.container,
         contentColor = colors.content,
-        shadowElevation = 6.dp,
+        shadowElevation = 2.dp,
         modifier = modifier
             .onSizeChanged { width = it.width }
             .graphicsLayer {

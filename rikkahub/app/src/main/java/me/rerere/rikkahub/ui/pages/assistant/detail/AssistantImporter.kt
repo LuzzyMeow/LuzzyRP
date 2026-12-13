@@ -38,13 +38,17 @@ import me.rerere.ai.core.MessageRole
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.ai.uiscript.UiScriptImporter
+import me.rerere.rikkahub.ui.components.message.cardImageNameMetadata
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.AssistantMemoryMode
 import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.InjectionPosition
 import me.rerere.rikkahub.data.model.Lorebook
 import me.rerere.rikkahub.data.model.PromptInjection
+import me.rerere.rikkahub.data.model.UiScript
 import me.rerere.rikkahub.data.model.withRpCardDefaults
 import me.rerere.rikkahub.ui.components.ui.AutoAIIcon
 import me.rerere.rikkahub.ui.context.LocalToaster
@@ -60,12 +64,41 @@ fun AssistantImporter(
     modifier: Modifier = Modifier,
     onUpdate: (Assistant) -> Unit,
 ) {
+    var pendingImport by remember { mutableStateOf<((AssistantMemoryMode) -> Unit)?>(null) }
+    var pendingChoice by remember { mutableStateOf<AssistantMemoryMode?>(null) }
+
+    MemoryChoiceDialog(
+        show = pendingImport != null,
+        selected = pendingChoice,
+        onSelect = { pendingChoice = it },
+        onConfirm = {
+            pendingImport?.invoke(pendingChoice ?: return@MemoryChoiceDialog)
+            pendingImport = null
+            pendingChoice = null
+        },
+        onDismiss = {
+            pendingImport = null
+            pendingChoice = null
+        },
+    )
+
+    fun chooseMemoryThenImport(onResult: (Assistant, AssistantMemoryMode) -> Unit): (Assistant) -> Unit = { assistant ->
+        pendingChoice = null
+        pendingImport = { mode ->
+            onResult(assistant.copy(memoryMode = mode, memoryModeChosen = true), mode)
+        }
+    }
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier,
     ) {
-        SillyTavernImporter(onImport = onUpdate)
+        SillyTavernImporter(
+            onImport = chooseMemoryThenImport { assistant, _ ->
+                onUpdate(assistant)
+            },
+        )
     }
 }
 
@@ -113,6 +146,10 @@ private fun SillyTavernImporter(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let(::handleUri) }
 
+    val charxPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(::handleUri) }
+
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -147,12 +184,31 @@ private fun SillyTavernImporter(
                 }
             )
         }
+
+        OutlinedButton(
+            onClick = {
+                charxPickerLauncher.launch(
+                    arrayOf("image/jpeg", "image/jpg", "application/zip", "application/octet-stream")
+                )
+            },
+            enabled = !isLoading
+        ) {
+            AutoAIIcon(name = "tavern", modifier = Modifier.padding(end = 8.dp))
+            Text(
+                text = if (isLoading) {
+                    stringResource(R.string.assistant_importer_importing)
+                } else {
+                    stringResource(R.string.assistant_importer_import_charx_jpeg)
+                }
+            )
+        }
     }
 }
 
 private data class ImportResult(
     val assistant: Assistant,
     val lorebooks: List<Lorebook>,
+    val uiScript: UiScript? = null,
 )
 
 private suspend fun importAssistantFromUri(
@@ -163,6 +219,16 @@ private suspend fun importAssistantFromUri(
     settingsStore: SettingsStore,
 ) {
     val mime = withContext(Dispatchers.IO) { filesManager.getFileMimeType(uri) }
+    // CharX 的 mime 不可信：zip 形态是 application/octet-stream，普通照片也是 image/jpeg，只能看包里有没有 card.json
+    val isCharxCandidate = mime != "image/png" && mime != "application/json" &&
+        mime != "text/json" && mime != "text/plain"
+    if (isCharxCandidate) {
+        if (importCharx(context, uri, onImport, filesManager, settingsStore)) return
+        if (mime != null && mime.startsWith("image/")) {
+            importPlainImage(context, uri, onImport, filesManager)
+            return
+        }
+    }
     val (jsonString, background, imageAssets) = withContext(Dispatchers.IO) {
         when (mime) {
             "image/png" -> {
@@ -186,15 +252,82 @@ private suspend fun importAssistantFromUri(
 
     val root = Json.parseToJsonElement(jsonString).jsonObject
     val result = parseAssistant(context, root, background, imageAssets)
-    if (result.lorebooks.isNotEmpty()) {
-        settingsStore.update { settings ->
-            val existingIds = settings.lorebooks.mapTo(HashSet()) { it.id }
-            settings.copy(
-                lorebooks = settings.lorebooks + result.lorebooks.filter { it.id !in existingIds }
-            )
-        }
-    }
+    persistImport(settingsStore, result)
     onImport(result.assistant)
+}
+
+/** 不带 card.json 的普通图片按普通角色导入：图片即头像 */
+private suspend fun importPlainImage(
+    context: Context,
+    uri: Uri,
+    onImport: (Assistant) -> Unit,
+    filesManager: FilesManager,
+) {
+    val (avatar, name) = withContext(Dispatchers.IO) {
+        val copied = filesManager.createChatFilesByContents(listOf(uri)).firstOrNull()?.toString()
+        val fileName = filesManager.getFileNameFromUri(uri)?.substringBeforeLast('.').orEmpty()
+        copied to fileName.ifBlank { "Character" }
+    }
+    if (avatar == null) {
+        error(context.getString(R.string.assistant_importer_import_failed))
+    }
+    onImport(
+        Assistant(
+            name = name,
+            avatar = Avatar.Image(avatar),
+            background = avatar,
+        ).withRpCardDefaults()
+    )
+}
+
+/** 返回 false 表示这个文件不是 CharX，调用方继续按 mime 走普通导入 */
+private suspend fun importCharx(
+    context: Context,
+    uri: Uri,
+    onImport: (Assistant) -> Unit,
+    filesManager: FilesManager,
+    settingsStore: SettingsStore,
+): Boolean {
+    val imported = UiScriptImporter.importCharx(context, uri, filesManager) ?: return false
+    val root = Json.parseToJsonElement(imported.cardJson).jsonObject
+    val result = parseAssistant(
+        context = context,
+        root = root,
+        background = imported.avatarUri,
+        imageAssets = imported.imageAssets,
+    )
+    // card.json 的 character_book 与 module.risum 的 lorebook 是同一份内容，优先用前者，避免导入出两本重复世界书
+    val lorebooks = if (result.lorebooks.isNotEmpty()) {
+        result.lorebooks
+    } else {
+        imported.lorebook?.let { listOf(it) } ?: emptyList()
+    }
+    val script = imported.uiScript
+    val assistant = result.assistant.copy(
+        lorebookIds = result.assistant.lorebookIds + lorebooks.map { it.id },
+        uiScriptIds = script?.let { result.assistant.uiScriptIds + it.id } ?: result.assistant.uiScriptIds,
+    )
+    val bound = result.copy(assistant = assistant, lorebooks = lorebooks, uiScript = script)
+    persistImport(settingsStore, bound)
+    onImport(bound.assistant)
+    return true
+}
+
+private suspend fun persistImport(settingsStore: SettingsStore, result: ImportResult) {
+    val script = result.uiScript
+    if (result.lorebooks.isEmpty() && script == null) return
+    settingsStore.update { settings ->
+        val existingLorebookIds = settings.lorebooks.mapTo(HashSet()) { it.id }
+        val existingScriptIds = settings.uiScripts.mapTo(HashSet()) { it.id }
+        settings.copy(
+            lorebooks = settings.lorebooks + result.lorebooks.filter { it.id !in existingLorebookIds },
+            uiScripts = if (script != null && script.id !in existingScriptIds) {
+                settings.uiScripts + script
+            } else {
+                settings.uiScripts
+            },
+        )
+    }
 }
 
 private fun parseAssistant(
@@ -268,9 +401,10 @@ private fun buildPresetMessages(
         CARD_IMAGE_PLACEHOLDER.findAll(text).forEach { match ->
             val before = text.substring(cursor, match.range.first)
             if (before.isNotBlank()) add(UIMessagePart.Text(before))
-            val url = imageAssets[match.groupValues[1]] ?: fallbackImage
+            val name = match.groupValues[1]
+            val url = imageAssets[name] ?: fallbackImage
             if (url != null) {
-                add(UIMessagePart.Image(url))
+                add(UIMessagePart.Image(url, cardImageNameMetadata(name)))
             } else {
                 add(UIMessagePart.Text(match.value))
             }

@@ -13,14 +13,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.ai.RpMemoryManager
+import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
+import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.withLockedMemoryMode
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
-import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.RpMemoryBackfillProgress
 import me.rerere.rikkahub.data.model.RpMemoryEntry
 import me.rerere.rikkahub.data.model.RpMemorySettings
-import me.rerere.rikkahub.data.model.rpMemoryTurns
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import kotlin.uuid.Uuid
 
@@ -30,13 +31,18 @@ data class MemoryConversationOption(
     val assistantName: String,
     val updateAt: Long,
     val memoryCount: Int,
-    val pendingTurns: Int = 0,
+)
+
+data class MemoryAssistantOption(
+    val id: String,
+    val name: String,
 )
 
 class MemorySettingsVM(
     private val settingsStore: SettingsStore,
     private val memoryManager: RpMemoryManager,
     private val conversationRepository: ConversationRepository,
+    private val memoryConsolidationScheduler: MemoryConsolidationScheduler,
 ) : ViewModel() {
     val settings: StateFlow<Settings> = settingsStore.settingsFlow.stateIn(
         viewModelScope,
@@ -58,6 +64,18 @@ class MemorySettingsVM(
     private val _conversationOptions = MutableStateFlow<List<MemoryConversationOption>>(emptyList())
     val conversationOptions: StateFlow<List<MemoryConversationOption>> = _conversationOptions
     val selectedConversationId = MutableStateFlow<String?>(null)
+    val selectedAssistantId = MutableStateFlow<String?>(null)
+    val assistantOptions: StateFlow<List<MemoryAssistantOption>> = settings
+        .map { settings ->
+            settings.assistants.map { assistant ->
+                MemoryAssistantOption(
+                    id = assistant.id.toString(),
+                    name = assistant.name.ifBlank { "未命名角色" },
+                )
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val selectedConversation: StateFlow<Conversation?> = combine(
         selectedConversationId,
         conversationsById,
@@ -72,63 +90,93 @@ class MemorySettingsVM(
                 .distinctUntilChanged()
                 .collect { refreshConversations() }
         }
+        viewModelScope.launch {
+            settings
+                .map { it.assistantId }
+                .distinctUntilChanged()
+                .collect { assistantId ->
+                    if (selectedAssistantId.value == null) {
+                        selectedAssistantId.value = assistantId.toString()
+                        refreshConversations()
+                    }
+                }
+        }
+    }
+
+    fun selectAssistant(id: String) {
+        if (selectedAssistantId.value == id) return
+        selectedAssistantId.value = id
+        selectedConversationId.value = null
+        refreshConversations()
     }
 
     fun selectConversation(id: String) {
         selectedConversationId.value = id
-        refreshConversations()
+        viewModelScope.launch {
+            val conversation = runCatching { Uuid.parse(id) }.getOrNull()
+                ?.let { conversationRepository.getConversationById(it) }
+            if (conversation != null) {
+                selectedAssistantId.value = conversation.assistantId.toString()
+            }
+            refreshConversations()
+        }
     }
 
     fun refreshConversations() {
         viewModelScope.launch {
             val counts = memories.value.groupingBy { it.conversationId }.eachCount()
-            val knownIds = counts.keys + listOfNotNull(selectedConversationId.value)
-            val loaded = knownIds.mapNotNull { id ->
+            val ids = counts.keys + listOfNotNull(selectedConversationId.value)
+            val assistantId = selectedAssistantId.value
+            val loaded = ids.mapNotNull { id ->
                 runCatching { Uuid.parse(id) }.getOrNull()?.let { conversationRepository.getConversationById(it) }
+            }.filter { conversation ->
+                assistantId == null || conversation.assistantId.toString() == assistantId
             }.associateBy { it.id.toString() }
-            // 当前角色的会话即使还没有记忆也要能选中，否则新会话永远显示成 0 条
-            val recent = runCatching {
-                conversationRepository.getRecentConversations(
-                    assistantId = settings.value.getCurrentAssistant().id,
-                    limit = RECENT_CONVERSATION_LIMIT,
-                )
-            }.getOrDefault(emptyList())
-            val all = loaded + recent.associateBy { it.id.toString() }
-            conversationsById.value = all
-            val baseCounts = memories.value.filter { !it.secondaryCompressed }
-                .groupingBy { it.conversationId }
-                .eachCount()
-            val options = all.values.map { conversation ->
+            conversationsById.value = loaded
+            val options = loaded.values.map { conversation ->
                 val assistantName = settings.value.assistants
                     .firstOrNull { it.id == conversation.assistantId }
                     ?.name
                     .orEmpty()
-                val id = conversation.id.toString()
-                val memoryCount = counts[id] ?: 0
-                val finishedTurns = conversation.currentMessages.rpMemoryTurns().count { it.isFinished }
                 MemoryConversationOption(
-                    id = id,
+                    id = conversation.id.toString(),
                     title = conversation.title.ifBlank { assistantName.ifBlank { "新聊天" } },
                     assistantName = assistantName,
                     updateAt = conversation.updateAt.toEpochMilli(),
-                    memoryCount = memoryCount,
-                    pendingTurns = (finishedTurns - (baseCounts[id] ?: 0)).coerceAtLeast(0),
+                    memoryCount = counts[conversation.id.toString()] ?: 0,
                 )
             }.sortedByDescending { it.updateAt }
             _conversationOptions.value = options
-            if (selectedConversationId.value !in all) {
+            if (selectedConversationId.value !in loaded) {
                 selectedConversationId.value = options.firstOrNull()?.id
             }
         }
     }
 
-    private companion object {
-        const val RECENT_CONVERSATION_LIMIT = 20
-    }
-
     fun updateMemorySettings(transform: (RpMemorySettings) -> RpMemorySettings) {
         viewModelScope.launch {
             settingsStore.update { settings -> settings.copy(rpMemory = transform(settings.rpMemory)) }
+        }
+    }
+
+    fun updateAssistant(assistant: Assistant) {
+        viewModelScope.launch {
+            settingsStore.update { settings ->
+                val previous = settings.assistants.firstOrNull { it.id == assistant.id }
+                val next = previous?.withLockedMemoryMode(assistant) ?: assistant
+                settings.copy(
+                    assistants = settings.assistants.map {
+                        if (it.id == next.id) next else it
+                    }
+                )
+            }
+        }
+    }
+
+    fun organizeNormalMemory() {
+        val assistantId = selectedAssistantId.value ?: return
+        viewModelScope.launch {
+            memoryConsolidationScheduler.organize(assistantId)
         }
     }
 
@@ -138,9 +186,12 @@ class MemorySettingsVM(
 
     fun startBackfill() {
         if (backfillJob?.isActive == true) return
+        val assistantId = selectedAssistantId.value?.let {
+            runCatching { Uuid.parse(it) }.getOrNull()
+        }
         backfillJob = viewModelScope.launch {
             try {
-                memoryManager.backfillAll { progress.value = it }
+                memoryManager.backfillAll(assistantId) { progress.value = it }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -178,6 +229,9 @@ class MemorySettingsVM(
     }
 
     fun clearAll() {
-        viewModelScope.launch { memoryManager.clearAll() }
+        val assistantId = selectedAssistantId.value?.let {
+            runCatching { Uuid.parse(it) }.getOrNull()
+        } ?: return
+        viewModelScope.launch { memoryManager.clearAssistant(assistantId) }
     }
 }

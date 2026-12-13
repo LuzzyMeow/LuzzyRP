@@ -57,8 +57,8 @@ internal fun PagerTabs(
     val requesters = remember(tabs) { tabs.map { BringIntoViewRequester() } }
 
     // 滑动翻页后，把选中的按钮滚进可视范围
-    LaunchedEffect(selectedIndex) {
-        requesters[selectedIndex].bringIntoView()
+    LaunchedEffect(requesters, selectedIndex) {
+        requesters.getOrNull(selectedIndex)?.bringIntoView()
     }
 
     Row(
@@ -67,7 +67,7 @@ internal fun PagerTabs(
             .horizontalScroll(rememberScrollState())
             .padding(contentPadding)
             .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         tabs.fastForEachIndexed { index, tab ->
             val selected = index == selectedIndex
@@ -80,7 +80,10 @@ internal fun PagerTabs(
                     .bringIntoViewRequester(requesters[index])
                     .semantics { role = Role.Tab },
                 colors = ToggleButtonDefaults.colors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ),
             ) {
                 AnimatedVisibility(
@@ -99,6 +102,7 @@ internal fun PagerTabs(
                 }
                 Text(
                     text = tab.label,
+                    style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     softWrap = false,
                 )

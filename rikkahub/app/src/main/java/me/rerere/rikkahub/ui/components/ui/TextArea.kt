@@ -143,15 +143,17 @@ fun TextArea(
                         )
                     }
 
-                    Icon(
-                        imageVector = HugeIcons.FileImport,
-                        contentDescription = stringResource(R.string.text_area_import_from_file),
-                        modifier = Modifier
-                            .onClick(onClick = {
-                                filePickerLauncher.launch(supportedFileTypes)
-                            })
-                            .size(24.dp)
-                    )
+                    if (enabled && !readOnly) {
+                        Icon(
+                            imageVector = HugeIcons.FileImport,
+                            contentDescription = stringResource(R.string.text_area_import_from_file),
+                            modifier = Modifier
+                                .onClick(onClick = {
+                                    filePickerLauncher.launch(supportedFileTypes)
+                                })
+                                .size(24.dp)
+                        )
+                    }
                 }
             }
 
@@ -179,6 +181,7 @@ fun TextArea(
             state = state,
             label = label,
             placeholder = placeholder,
+            editable = enabled && !readOnly,
             onDismiss = { isFullScreen = false }
         )
     }
@@ -189,6 +192,7 @@ private fun FullScreenTextEditor(
     state: TextFieldState,
     label: String,
     placeholder: String,
+    editable: Boolean,
     onDismiss: () -> Unit
 ) {
     var editingText by remember(state.text.toString()) {
@@ -218,19 +222,23 @@ private fun FullScreenTextEditor(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row {
-                        TextButton(
-                            onClick = {
-                                state.setTextAndPlaceCursorAtEnd(editingText)
-                                onDismiss()
+                    if (editable) {
+                        Row {
+                            TextButton(
+                                onClick = {
+                                    state.setTextAndPlaceCursorAtEnd(editingText)
+                                    onDismiss()
+                                }
+                            ) {
+                                Text(stringResource(R.string.text_area_save))
                             }
-                        ) {
-                            Text(stringResource(R.string.text_area_save))
                         }
                     }
                     TextField(
                         value = editingText,
                         onValueChange = { editingText = it },
+                        enabled = editable,
+                        readOnly = !editable,
                         modifier = Modifier
                             .imePadding()
                             .fillMaxSize(),

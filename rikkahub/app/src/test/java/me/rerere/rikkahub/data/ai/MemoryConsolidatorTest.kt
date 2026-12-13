@@ -141,7 +141,7 @@ class MemoryConsolidatorTest {
     fun `a backlog larger than one batch is worked through oldest first without skipping turns`() {
         val first = pending(longChat, consolidatedAt = 0, updatedAt = timeOf(31))
 
-        assertEquals(15, first.totalTurns)
+        assertEquals(12, first.totalTurns)
         assertEquals((0 until 12).map { it * 2 }, first.turns.map { it.position })
         // 进度停在第 13 轮前面，没交给模型的 3 轮还在
         assertEquals(timeOf(25) - 1, first.consolidatedThrough)
@@ -164,6 +164,80 @@ class MemoryConsolidatorTest {
     }
 
     @Test
+    fun `large same timestamp groups continue from a stable message cursor`() {
+        val imported = (1..40).flatMap { listOf(user(5, "question $it"), assistant(5)) }
+        val first = pendingMemoryTurns(
+            messages = imported,
+            updatedAt = timeOf(40),
+            consolidatedAt = timeOf(5) - 1,
+            timeZone = zone,
+        )
+        val next = pendingMemoryTurns(
+            messages = imported,
+            updatedAt = timeOf(5),
+            consolidatedAt = first.consolidatedThrough!!,
+            consolidatedMessageId = first.consolidatedThroughMessageId,
+            timeZone = zone,
+        )
+
+        assertEquals(12, first.turns.size)
+        assertEquals(timeOf(40), first.consolidatedThrough)
+        assertEquals(12, first.totalTurns)
+        assertEquals(12, next.turns.size)
+        assertEquals("question 13", next.turns.first().userMessage.toText())
+        assertEquals(12, next.totalTurns)
+        assertTrue(next.turns.map { it.userMessage.id }.toSet().intersect(first.turns.map { it.userMessage.id }.toSet()).isEmpty())
+    }
+
+    @Test
+    fun `a single batch stops at the transcript budget instead of taking all twelve turns`() {
+        // 同时间戳 + 超长用户文本：12 轮上限还够，但整批 transcript 会远超单批预算
+        val imported = (1..12).flatMap { turn ->
+            listOf(user(5, "question $turn " + "x".repeat(9000)), assistant(5))
+        }
+
+        val first = pendingMemoryTurns(
+            messages = imported,
+            updatedAt = timeOf(5),
+            consolidatedAt = timeOf(5) - 1,
+            timeZone = zone,
+        )
+        val second = pendingMemoryTurns(
+            messages = imported,
+            updatedAt = timeOf(5),
+            consolidatedAt = first.consolidatedThrough!!,
+            consolidatedMessageId = first.consolidatedThroughMessageId,
+            timeZone = zone,
+        )
+
+        assertTrue(first.turns.isNotEmpty())
+        assertTrue(first.turns.size < 12)
+        assertEquals(12 - first.turns.size, second.turns.size)
+        assertTrue(second.turns.first().userMessage.toText().startsWith("question ${first.turns.size + 1} "))
+        assertTrue(
+            second.turns.map { it.userMessage.id }.toSet()
+                .intersect(first.turns.map { it.userMessage.id }.toSet()).isEmpty()
+        )
+    }
+
+    @Test
+    fun `a cursor pointing at a removed message is cleared`() {
+        val messages = listOf(user(1), assistant(2))
+
+        val result = pendingMemoryTurns(
+            messages = messages,
+            updatedAt = timeOf(2),
+            consolidatedAt = timeOf(2),
+            consolidatedMessageId = Uuid.random(),
+            timeZone = zone,
+        )
+
+        assertTrue(result.turns.isEmpty())
+        assertEquals(timeOf(2), result.consolidatedThrough)
+        assertNull(result.consolidatedThroughMessageId)
+    }
+
+    @Test
     fun `turns sharing one timestamp still move progress forward`() {
         // 导入的对话可能每条消息都是同一个时间
         val imported = (1..14).flatMap { listOf(user(5, "question $it"), assistant(5)) }
@@ -173,7 +247,22 @@ class MemoryConsolidatorTest {
 
         assertEquals(12, first.turns.size)
         assertEquals(timeOf(5), first.consolidatedThrough)
-        assertTrue(pending(imported, consolidatedAt = first.consolidatedThrough!!).turns.isEmpty())
+        val second = pendingMemoryTurns(
+            messages = imported,
+            updatedAt = timeOf(5),
+            consolidatedAt = first.consolidatedThrough!!,
+            consolidatedMessageId = first.consolidatedThroughMessageId,
+            timeZone = zone,
+        )
+        assertEquals(2, second.turns.size)
+        assertEquals("question 13", second.turns.first().userMessage.toText())
+        assertTrue(second.consolidatedThroughMessageId == null)
+        assertTrue(pendingMemoryTurns(
+            messages = imported,
+            updatedAt = timeOf(5),
+            consolidatedAt = second.consolidatedThrough!!,
+            timeZone = zone,
+        ).turns.isEmpty())
     }
 
     @Test
@@ -188,6 +277,19 @@ class MemoryConsolidatorTest {
         assertEquals(listOf(9, 10), found.map { it.turns })
         // 凑够就停，不把剩下的候选都读一遍
         assertEquals((1..10).toList(), checked)
+    }
+
+    @Test
+    fun `transcript includes stable evidence ids for user messages when provided`() {
+        val messages = listOf(user(1, "I live in Taipei"))
+
+        val transcript = messages.mapIndexed { index, message -> index to message }
+            .map { (index, message) -> kotlin.collections.IndexedValue(index, message) }
+            .toMemoryTranscript(userLength = 100, assistantLength = 100) { position, _ ->
+                "E:conversation-id:node-$position:message-$position"
+            }
+
+        assertEquals("[USER #0 E:conversation-id:node-0:message-0]: I live in Taipei", transcript)
     }
 
     @Test

@@ -137,14 +137,21 @@ class MessageFtsManager(private val database: AppDatabase) {
         sort: MessageSearchSort = MessageSearchSort.RELEVANCE,
         // 只搜这些助手的对话，null 表示不限
         assistantIds: Collection<String>? = null,
+        // 只搜这个会话，null 表示不限
+        conversationId: String? = null,
     ): List<MessageSearchResult> = withContext(Dispatchers.IO) {
         val results = mutableListOf<MessageSearchResult>()
         if (assistantIds != null && assistantIds.isEmpty()) return@withContext results
         val matchQuery = buildFtsMatchQuery(keyword, ::simpleQuery) ?: return@withContext results
-        val assistantFilter = if (assistantIds != null) {
-            "AND conversation.assistant_id IN (${assistantIds.joinToString { "?" }})"
-        } else {
-            ""
+        val filters = mutableListOf<String>()
+        val args = mutableListOf<Any>(matchQuery)
+        if (assistantIds != null) {
+            filters += "AND conversation.assistant_id IN (${assistantIds.joinToString { "?" }})"
+            args.addAll(assistantIds)
+        }
+        if (conversationId != null) {
+            filters += "AND message_fts.conversation_id = ?"
+            args += conversationId
         }
         // 标题和更新时间以会话表为准，改标题、发消息都不用改写索引
         val cursor = db.query(
@@ -155,11 +162,11 @@ class MessageFtsManager(private val database: AppDatabase) {
             FROM message_fts
             JOIN conversationentity AS conversation ON conversation.id = message_fts.conversation_id
             WHERE message_fts.text MATCH ?
-            $assistantFilter
+            ${filters.joinToString(" ")}
             ORDER BY ${sort.orderBy}
             LIMIT 50
             """.trimIndent(),
-            arrayOf(matchQuery, *assistantIds.orEmpty().toTypedArray())
+            args.toTypedArray()
         )
         Log.i(TAG, "search: $keyword")
         cursor.use {

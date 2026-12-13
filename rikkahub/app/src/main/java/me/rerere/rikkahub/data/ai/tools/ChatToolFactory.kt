@@ -3,26 +3,52 @@ package me.rerere.rikkahub.data.ai.tools
 import android.content.Context
 import android.util.Log
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.mcp.McpManager
+import me.rerere.rikkahub.data.ai.compaction.CompactionArchive
+import me.rerere.rikkahub.data.ai.compaction.CompactionProfiles
+import me.rerere.rikkahub.data.ai.rtk.RtkConfig
+import me.rerere.rikkahub.data.ai.rtk.RtkStatsStore
+import me.rerere.rikkahub.data.ai.rtk.RtkToolAdapter
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
+import me.rerere.rikkahub.data.ai.tools.craft.CraftTools
+import me.rerere.rikkahub.data.ai.tools.local.craftAppId
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.AssistantMemoryMode
 import me.rerere.rikkahub.data.repository.ConversationRepository
+import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
+import me.rerere.rikkahub.data.repository.memoryId
 import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.service.BackgroundShellManager
 import me.rerere.workspace.WorkspaceShellStatus
+import me.rerere.rikkahub.data.craft.CraftApp
+import me.rerere.rikkahub.data.craft.CraftCatalog
+import me.rerere.rikkahub.data.craft.CraftRunner
+import me.rerere.rikkahub.data.craft.CraftStore
 import java.io.File
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatToolFactory"
 private const val MAX_TOOL_OUTPUT_CHARS = 32 * 1024
 private const val TOOL_OUTPUT_PREVIEW_CHARS = 4 * 1024
+
+internal fun availableCraftAppIds(
+    options: List<me.rerere.rikkahub.data.ai.tools.local.LocalToolOption>,
+    apps: List<CraftApp>,
+    isInstalled: (String) -> Boolean,
+): List<String> {
+    val availableIds = apps.filterNot { it.experimental }.mapTo(hashSetOf()) { it.id }
+    return options.mapNotNull { it.craftAppId() }
+        .filter { it in availableIds && isInstalled(it) }
+        .distinct()
+}
 
 // 搜索结果的体积由用户设置的结果数决定，且结果列表 UI 与引用跳转都依赖完整的 JSON 结构，不参与截断
 private val TOOLS_WITHOUT_OUTPUT_TRUNCATION = setOf("search_web")
@@ -43,7 +69,15 @@ class ChatToolFactory(
     private val skillManager: SkillManager,
     private val workspaceRepository: WorkspaceRepository,
     private val backgroundShellManager: BackgroundShellManager,
+    private val memoryRepository: MemoryRepository,
+    private val rtkStats: RtkStatsStore,
+    private val craftStore: CraftStore,
+    private val craftRunner: CraftRunner,
+    private val craftCatalog: CraftCatalog,
 ) {
+    private val rtkSpillDir = File(context.filesDir, FileFolders.TOOL_OUTPUTS).apply { mkdirs() }
+    private val compactionArchive = CompactionArchive(File(context.filesDir, "compaction"))
+
     suspend fun createTools(
         settings: Settings,
         assistant: Assistant,
@@ -53,8 +87,10 @@ class ChatToolFactory(
     ): List<Tool> {
         val workspaceTools =
             createWorkspaceToolsIfReady(assistant.workspaceId?.toString(), workspaceCwd, conversationId)
+        val weaveEnabled = CompactionProfiles.weaveEnabled(assistant.memoryMode)
         val tools = buildList {
-            add(createShowImageTool())
+            add(createShowImageTool(workspaceRepository, assistant.workspaceId?.toString()))
+            add(createPresentFileTool(workspaceRepository, assistant.workspaceId?.toString()))
             if (shouldUseExternalWebSearch(assistant, model)) {
                 addAll(createSearchTools(settings))
             }
@@ -69,7 +105,13 @@ class ChatToolFactory(
             if (assistant.enableRecentChatsReference) {
                 addAll(createConversationTools(conversationRepository, assistant.id))
             }
+            if (assistant.memoryMode == AssistantMemoryMode.NORMAL && assistant.enableMemory) {
+                addAll(buildMemoryTools(memoryRepository, assistant.memoryId))
+            }
             addAll(workspaceTools)
+            if (weaveEnabled) {
+                addAll(createHistoryToolsIfNeeded(conversationId, conversationRepository, compactionArchive))
+            }
             if (assistant.enabledSkills.isNotEmpty()) {
                 addAll(
                     createSkillTools(
@@ -78,6 +120,7 @@ class ChatToolFactory(
                     )
                 )
             }
+            addAll(createCraftToolsIfAvailable(assistant))
 
             val mcpTools = mcpManager.getAllAvailableTools(assistant)
             val invalidNames = mcpTools
@@ -103,7 +146,36 @@ class ChatToolFactory(
         // 文件放在本机, 只有本地 Rootfs 挂载了 /tool_outputs, 远程工作区同样读不到
         val canReadToolOutputs = workspaceTools.isNotEmpty() &&
             assistant.workspaceId?.let { workspaceRepository.getById(it.toString()) }?.capabilities()?.rootfs == true
-        return if (canReadToolOutputs) tools.map(::withOutputTruncation) else tools
+        val spillDir = if (weaveEnabled && canReadToolOutputs) rtkSpillDir else null
+        val withRtk = if (weaveEnabled) {
+            tools.map { tool -> withRtkCompression(tool, conversationId.toString(), spillDir) }
+        } else {
+            tools
+        }
+        return if (weaveEnabled && canReadToolOutputs) withRtk.map(::withOutputTruncation) else withRtk
+    }
+
+    private fun withRtkCompression(tool: Tool, conversationId: String, spillDir: File?): Tool {
+        val execute = tool.execute
+        return tool.copy(execute = { args ->
+            val output = execute(args)
+            runCatching {
+                val command = runCatching {
+                    args.jsonObject["command"]?.jsonPrimitive?.content
+                }.getOrNull()
+                val result = RtkToolAdapter.compress(tool.name, output, spillDir, RtkConfig(), command)
+                result.report?.let { report ->
+                    rtkStats.record(
+                        tool = tool.name,
+                        beforeBytes = report.beforeBytes,
+                        afterBytes = report.afterBytes,
+                        savedTokens = result.savedTokens,
+                        conversationId = conversationId,
+                    )
+                }
+                result.parts
+            }.getOrDefault(output)
+        })
     }
 
     private fun withOutputTruncation(tool: Tool): Tool {
@@ -132,6 +204,11 @@ class ChatToolFactory(
                     appendLine("Use shell to search: `grep \"pattern\" /tool_outputs/$fileName`")
                     appendLine()
                     append(fullText.take(TOOL_OUTPUT_PREVIEW_CHARS))
+                    appendLine()
+                    appendLine(
+                        "… [omitted ${totalChars - TOOL_OUTPUT_PREVIEW_CHARS * 2} characters] …"
+                    )
+                    append(fullText.takeLast(TOOL_OUTPUT_PREVIEW_CHARS))
                 }
             )
         ) + output.filter { it !is UIMessagePart.Text }
@@ -152,5 +229,26 @@ class ChatToolFactory(
             return emptyList()
         }
         return createWorkspaceTools(workspaceId, workspaceRepository, cwd, conversationId, backgroundShellManager)
+    }
+
+    /**
+     * Craft 工具在“助手启用了对应 app + 该 app 已安装”时加入。
+     * 工作区在每次调用时再解析, 因此尚未安装 Rootfs 时工具仍然可见, 调用会返回可操作的错误。
+     */
+    private suspend fun createCraftToolsIfAvailable(assistant: Assistant): List<Tool> {
+        val installed = availableCraftAppIds(
+            options = assistant.localTools,
+            apps = craftStore.manifest.value.apps,
+            isInstalled = craftStore.state.value::isInstalled,
+        )
+        if (installed.isEmpty()) return emptyList()
+        return CraftTools(
+            store = craftStore,
+            runner = craftRunner,
+            catalog = craftCatalog,
+            workspaceRepository = workspaceRepository,
+            preferredWorkspaceId = assistant.workspaceId?.toString(),
+            enabledAppIds = installed,
+        ).build()
     }
 }

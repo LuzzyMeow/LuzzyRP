@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +46,16 @@ internal enum class ExtensionTab(
 
     override val label: String
         @Composable get() = stringResource(labelRes)
+}
+
+@Composable
+private fun LockedExtensionNotice() {
+    Text(
+        text = stringResource(R.string.extension_selector_builtin_locked),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 
@@ -112,19 +124,25 @@ fun ExtensionSelector(
 
                 ExtensionTab.MODE_INJECTIONS -> {
                     if (settings.modeInjections.isNotEmpty()) {
-                        ModeInjectionsContent(
-                            modeInjections = me.rerere.rikkahub.data.model.LuzzyPresetRules.visible(settings.modeInjections),
-                            selectedIds = assistant.modeInjectionIds,
-                            onToggle = { id, checked ->
-                                val newIds = if (checked) {
-                                    assistant.modeInjectionIds + id
-                                } else {
-                                    assistant.modeInjectionIds - id
-                                }
-                                onUpdate(assistant.copy(modeInjectionIds = newIds))
-                            },
-                            onManage = onNavigateToPrompts,
-                        )
+                        Column {
+                            if (assistant.isBuiltIn) LockedExtensionNotice()
+                            ModeInjectionsContent(
+                                modeInjections = me.rerere.rikkahub.data.model.LuzzyPresetRules.visible(settings.modeInjections),
+                                selectedIds = assistant.modeInjectionIds,
+                                onToggle = { id, checked ->
+                                    if (!assistant.isBuiltIn) {
+                                        val newIds = if (checked) {
+                                            assistant.modeInjectionIds + id
+                                        } else {
+                                            assistant.modeInjectionIds - id
+                                        }
+                                        onUpdate(assistant.copy(modeInjectionIds = newIds))
+                                    }
+                                },
+                                onManage = onNavigateToPrompts,
+                                enabled = !assistant.isBuiltIn,
+                            )
+                        }
                     } else {
                         ExtensionEmptyState(
                             message = stringResource(R.string.extension_selector_mode_injections_empty),
@@ -137,19 +155,25 @@ fun ExtensionSelector(
 
                 ExtensionTab.LOREBOOKS -> {
                     if (settings.lorebooks.isNotEmpty()) {
-                        LorebooksContent(
-                            lorebooks = settings.lorebooks,
-                            selectedIds = assistant.lorebookIds,
-                            onToggle = { id, checked ->
-                                val newIds = if (checked) {
-                                    assistant.lorebookIds + id
-                                } else {
-                                    assistant.lorebookIds - id
-                                }
-                                onUpdate(assistant.copy(lorebookIds = newIds))
-                            },
-                            onManage = onNavigateToPrompts,
-                        )
+                        Column {
+                            if (assistant.isBuiltIn) LockedExtensionNotice()
+                            LorebooksContent(
+                                lorebooks = settings.lorebooks,
+                                selectedIds = assistant.lorebookIds,
+                                onToggle = { id, checked ->
+                                    if (!assistant.isBuiltIn) {
+                                        val newIds = if (checked) {
+                                            assistant.lorebookIds + id
+                                        } else {
+                                            assistant.lorebookIds - id
+                                        }
+                                        onUpdate(assistant.copy(lorebookIds = newIds))
+                                    }
+                                },
+                                onManage = onNavigateToPrompts,
+                                enabled = !assistant.isBuiltIn,
+                            )
+                        }
                     } else {
                         ExtensionEmptyState(
                             message = stringResource(R.string.extension_selector_lorebooks_empty),

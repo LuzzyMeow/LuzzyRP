@@ -21,6 +21,7 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.common.android.Logging
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.firstAvailableChatModel
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.model.RpMemoryBackfillProgress
@@ -35,6 +36,7 @@ import me.rerere.rikkahub.data.model.cosineSimilarity
 import me.rerere.rikkahub.data.model.dequantizeEmbedding
 import me.rerere.rikkahub.data.model.invalidatedFromTurn
 import me.rerere.rikkahub.data.model.quantizeEmbedding
+import me.rerere.rikkahub.data.model.rankRpMemoryRecalls
 import me.rerere.rikkahub.data.model.rpMemoryTurns
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.RpMemoryRepository
@@ -52,6 +54,9 @@ data class RpMemorySummaryResult(
     val embeddingError: String? = null,
     val secondaryError: String? = null,
 )
+
+internal fun RpMemorySummaryResult.canAdvanceWatermark(): Boolean =
+    failedTurns.isEmpty() && embeddingError == null && secondaryError == null
 
 class RpMemoryManager(
     private val providerManager: ProviderManager,
@@ -188,6 +193,7 @@ class RpMemoryManager(
     }
 
     suspend fun backfillAll(
+        assistantId: Uuid? = null,
         onProgress: (RpMemoryBackfillProgress) -> Unit,
     ) = withContext(Dispatchers.IO) {
         val settings = settingsStore.awaitLoaded()
@@ -197,7 +203,9 @@ class RpMemoryManager(
         }
         val conversations = mutableListOf<me.rerere.rikkahub.data.model.Conversation>()
         for (id in conversationRepository.getAllConversationIds()) {
-            conversationRepository.getConversationById(Uuid.parse(id))?.let(conversations::add)
+            conversationRepository.getConversationById(Uuid.parse(id))
+                ?.takeIf { assistantId == null || it.assistantId == assistantId }
+                ?.let(conversations::add)
         }
         var completed = 0
         var totalPending = 0
@@ -280,12 +288,16 @@ class RpMemoryManager(
         val startedAt = System.currentTimeMillis()
         return runCatching {
             val queryVector = requestEmbeddings(settings, embeddingModel.id, listOf(query)).single()
-            val recalls = candidates.mapNotNull { entry ->
-                val score = cosineSimilarity(queryVector.toFloatArray(), dequantizeEmbedding(entry))
-                if (score >= RP_MEMORY_RECALL_MIN_SIMILARITY) RpMemoryRecall(entry, score) else null
-            }.sortedWith(compareByDescending<RpMemoryRecall> { it.score }.thenBy { it.entry.turn })
-                .take(RP_MEMORY_RECALL_LIMIT)
-                .sortedBy { it.entry.turn }
+            val recalls = rankRpMemoryRecalls(
+                candidates = candidates.map { entry ->
+                    RpMemoryRecall(
+                        entry = entry,
+                        score = cosineSimilarity(queryVector.toFloatArray(), dequantizeEmbedding(entry)),
+                    )
+                },
+                limit = RP_MEMORY_RECALL_LIMIT,
+                minSimilarity = RP_MEMORY_RECALL_MIN_SIMILARITY,
+            )
             RpMemoryRecallTrace(
                 query = query,
                 modelId = embeddingModel.id.toString(),
@@ -404,6 +416,9 @@ class RpMemoryManager(
 
     suspend fun clearAll() = repository.clearAll()
 
+    suspend fun clearAssistant(assistantId: Uuid) =
+        repository.deleteForAssistant(assistantId.toString())
+
     suspend fun deleteFromTurn(conversationId: String, turn: Int) {
         if (turn <= 0) return
         repository.getForConversation(conversationId)
@@ -503,6 +518,7 @@ class RpMemoryManager(
         messages: List<UIMessage>,
     ): String {
         val model = settings.findModelById(settings.memoryModelId, settings.chatModelId)
+            ?: settings.firstAvailableChatModel
             ?: error("请先选择记忆总结模型")
         val providerSetting = model.findProvider(settings.providers)
             ?: error("记忆总结模型没有可用的提供商")
@@ -735,7 +751,7 @@ internal fun compactRpMemoryMessages(
 }
 
 private fun Settings.rpSummaryModelId(): String? =
-    findModelById(memoryModelId, chatModelId)?.id?.toString()
+    (findModelById(memoryModelId, chatModelId) ?: firstAvailableChatModel)?.id?.toString()
 
 private fun xmlAttribute(value: Any?): String = value.toString()
     .replace("&", "&amp;")

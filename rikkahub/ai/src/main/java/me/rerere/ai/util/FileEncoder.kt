@@ -119,7 +119,7 @@ fun UIMessagePart.Audio.encodeBase64(withPrefix: Boolean = true): Result<String>
 // 主流提供商收到图片后也会缩到 1~2K，再大只会放大请求体：多张原图一起发时 JSON 可达上百 MB 而 OOM (#2365)。
 // 只按总像素限制而不限长边，长截图保持原宽度，文字仍然清晰
 private const val MAX_IMAGE_PIXELS = 4_000_000L
-private const val MAX_IMAGE_DIMENSION = 10_000
+private const val MAX_IMAGE_DIMENSION = 8_000
 
 private fun File.compressAndEncode(
     mimeType: String,

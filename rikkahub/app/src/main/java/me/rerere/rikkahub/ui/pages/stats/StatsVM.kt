@@ -17,6 +17,8 @@ import me.rerere.rikkahub.data.db.dao.SourceUsage
 import me.rerere.rikkahub.data.db.dao.UsageBucket
 import me.rerere.rikkahub.data.db.dao.UsageRecordDAO
 import me.rerere.rikkahub.data.db.dao.UsageTotals
+import me.rerere.rikkahub.data.ai.rtk.RtkStatsStore
+import me.rerere.rikkahub.data.ai.compaction.CompactionStatsStore
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -71,10 +73,16 @@ class StatsVM(
     private val messageNodeDAO: MessageNodeDAO,
     private val usageRecordDAO: UsageRecordDAO,
     private val settingsStore: SettingsStore,
+    private val rtkStatsStore: RtkStatsStore,
+    private val compactionStatsStore: CompactionStatsStore,
 ) : ViewModel() {
 
     private val _stats = MutableStateFlow(AppStats())
     val stats = _stats.asStateFlow()
+
+    val rtkStats = rtkStatsStore.stats
+
+    val compactionStats = compactionStatsStore.stats
 
     // 切换范围时先保留旧数据，查完再替换，避免页面闪成加载状态
     private val _usage = MutableStateFlow<UsageStats?>(null)

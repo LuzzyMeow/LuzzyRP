@@ -7,6 +7,7 @@ import me.rerere.rikkahub.ui.pages.chat.ChatDrawerVM
 import me.rerere.rikkahub.ui.pages.chat.ChatVM
 import me.rerere.rikkahub.ui.pages.extensions.PromptVM
 import me.rerere.rikkahub.ui.pages.extensions.QuickMessagesVM
+import me.rerere.rikkahub.ui.pages.extensions.UiScriptVM
 import me.rerere.rikkahub.ui.pages.extensions.skills.SkillDetailVM
 import me.rerere.rikkahub.ui.pages.extensions.skills.SkillsVM
 import me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceDetailVM
@@ -21,12 +22,14 @@ import me.rerere.rikkahub.ui.pages.memory.MemoryFileVM
 import me.rerere.rikkahub.ui.pages.quickstart.QuickStartVM
 import me.rerere.rikkahub.ui.pages.search.SearchVM
 import me.rerere.rikkahub.ui.pages.setting.SettingVM
+import me.rerere.rikkahub.ui.pages.setting.CraftSettingsVM
 import me.rerere.rikkahub.ui.pages.setting.MemorySettingsVM
 import me.rerere.rikkahub.ui.pages.share.handler.ShareHandlerVM
 import me.rerere.rikkahub.ui.pages.stats.StatsVM
 import me.rerere.rikkahub.ui.pages.translator.TranslatorVM
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.viewModelOf
+import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
 val viewModelModule = module {
@@ -48,7 +51,17 @@ val viewModelModule = module {
     viewModelOf(::SettingVM)
     viewModelOf(::MemorySettingsVM)
     viewModelOf(::HistoryVM)
-    viewModelOf(::AssistantVM)
+    viewModel {
+        AssistantVM(
+            context = androidContext(),
+            settingsStore = get(),
+            memoryRepository = get(),
+            rpMemoryRepository = get(),
+            chatService = get(),
+            filesManager = get(),
+            appScope = get(),
+        )
+    }
     viewModel<AssistantDetailVM> {
         AssistantDetailVM(
             id = it.get(),
@@ -92,9 +105,11 @@ val viewModelModule = module {
     }
     viewModelOf(::PromptVM)
     viewModelOf(::QuickMessagesVM)
+    viewModelOf(::UiScriptVM)
     viewModelOf(::SkillsVM)
     viewModelOf(::SkillDetailVM)
     viewModelOf(::WorkspaceVM)
+    viewModelOf(::CraftSettingsVM)
     viewModel<WorkspaceDetailVM> {
         WorkspaceDetailVM(
             id = it.get(),

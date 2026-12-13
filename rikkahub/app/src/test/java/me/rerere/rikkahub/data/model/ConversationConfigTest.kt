@@ -225,4 +225,52 @@ class ConversationConfigTest {
         assertEquals(setOf(conversationInjection), bound.modeInjectionIds)
         assertEquals(setOf(lorebook), bound.lorebookIds)
     }
+
+    @Test
+    fun `legacy auto binding follows the assistant after presets are turned off`() {
+        val conversation = conversation().copy(
+            config = ConversationConfig(),
+            modeInjectionIds = LuzzyExtraPresets.autoBoundIds,
+            lorebookIds = emptySet(),
+        )
+        val plainAssistant = assistant.copy(modeInjectionIds = emptySet(), lorebookIds = emptySet())
+
+        val resolved = settings(plainAssistant)
+            .copy(modeInjections = LuzzyRpPresets.all + LuzzyExtraPresets.all)
+            .getAssistantOf(conversation)
+
+        assertEquals(emptySet<Uuid>(), resolved.modeInjectionIds)
+    }
+
+    @Test
+    fun `customized conversation binding is not overwritten`() {
+        val conversation = conversation().copy(
+            config = ConversationConfig(),
+            modeInjectionIds = setOf(LuzzyRpPresets.core0Id),
+            lorebookIds = emptySet(),
+        )
+        val plainAssistant = assistant.copy(modeInjectionIds = emptySet(), lorebookIds = emptySet())
+
+        val resolved = settings(plainAssistant)
+            .copy(modeInjections = LuzzyRpPresets.all + LuzzyExtraPresets.all)
+            .getAssistantOf(conversation)
+
+        assertEquals(setOf(LuzzyRpPresets.core0Id), resolved.modeInjectionIds)
+    }
+
+    @Test
+    fun `built-in assistant never exposes presets or lorebooks`() {
+        val builtIn = assistant.copy(isBuiltIn = true)
+        val bound = conversation(builtIn).bindConfig(settings(builtIn))
+        // 旧版本可能把整套预设快照写进会话，读取时必须滤掉
+        val stale = bound.copy(
+            modeInjectionIds = setOf(injection),
+            lorebookIds = setOf(lorebook),
+        )
+
+        val resolved = settings(builtIn).getAssistantOf(stale)
+
+        assertEquals(emptySet<Uuid>(), resolved.modeInjectionIds)
+        assertEquals(emptySet<Uuid>(), resolved.lorebookIds)
+    }
 }

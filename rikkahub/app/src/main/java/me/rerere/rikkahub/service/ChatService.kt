@@ -48,16 +48,29 @@ import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.ai.RpMemoryManager
 import me.rerere.rikkahub.data.ai.TranslationHandler
 import me.rerere.rikkahub.data.ai.mcp.McpManager
-import me.rerere.rikkahub.data.ai.prompts.buildCompressPrompt
+import me.rerere.rikkahub.data.ai.compaction.CompactionArchive
+import me.rerere.rikkahub.data.ai.compaction.CompactionAudit
+import me.rerere.rikkahub.data.ai.compaction.CompactionBudgetCalculator
+import me.rerere.rikkahub.data.ai.compaction.CompactionProfiles
+import me.rerere.rikkahub.data.ai.compaction.CompactionStatsStore
+import me.rerere.rikkahub.data.ai.compaction.WeaveSummaryPrompt
+import me.rerere.rikkahub.data.ai.rtk.RtkCompressor
 import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
+import me.rerere.rikkahub.data.ai.uiscript.UiScriptVariableEngine
+import me.rerere.rikkahub.data.ai.uiscript.activeUiScriptsOf
+import me.rerere.rikkahub.data.ai.tools.PRESENT_FILE_TOOL_NAME
+import me.rerere.rikkahub.data.ai.tools.SHOW_IMAGE_TOOL_NAME
 import me.rerere.rikkahub.data.ai.tools.shouldUseExternalWebSearch
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.data.files.FilesManager
+import me.rerere.rikkahub.data.files.writeChatDraft
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.AssistantMemoryMode
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.model.bindConfig
 import me.rerere.rikkahub.data.model.cancelInterruptedTools
 import me.rerere.rikkahub.data.model.deleteMessage
@@ -81,6 +94,7 @@ import me.rerere.rikkahub.data.model.withUiOnlyMemoryEmbedding
 import me.rerere.rikkahub.data.model.withToolApproval
 import me.rerere.rikkahub.data.model.withTranslation
 import me.rerere.rikkahub.data.model.withoutConversationFields
+import me.rerere.rikkahub.data.model.UiScriptVariableMode
 import me.rerere.rikkahub.data.model.withoutUnresumableToolCalls
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.RpMemoryRepository
@@ -93,6 +107,7 @@ import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -126,13 +141,17 @@ class ChatService(
     private val memoryConsolidationScheduler: MemoryConsolidationScheduler,
     private val rpMemoryManager: RpMemoryManager,
     private val rpMemoryRepository: RpMemoryRepository,
+    private val memoryRepository: MemoryRepository,
     private val translationHandler: TranslationHandler,
     private val metaGenerator: ConversationMetaGenerator,
     val mcpManager: McpManager,
     private val filesManager: FilesManager,
     private val folderRepository: FolderRepository,
     private val backgroundShellManager: BackgroundShellManager,
+    private val compactionStats: CompactionStatsStore,
 ) {
+    private val compactionArchive = CompactionArchive(File(context.filesDir, "compaction"))
+
     /** 一次 agent 运行发给模型的消息，和回复要写进的节点 */
     private class ReplyTarget(val history: List<UIMessage>, val nodeId: Uuid) {
         /** 接着已有的助手消息写时是它的 id，新开回复时为空 */
@@ -241,6 +260,8 @@ class ChatService(
     // 生成完成流
     private val _generationDoneFlow = MutableSharedFlow<Uuid>()
     val generationDoneFlow: SharedFlow<Uuid> = _generationDoneFlow.asSharedFlow()
+    private val _conversationDeletedFlow = MutableSharedFlow<Uuid>()
+    val conversationDeletedFlow: SharedFlow<Uuid> = _conversationDeletedFlow.asSharedFlow()
 
     fun cleanup() = runCatching { sessionManager.cleanup() }
 
@@ -346,7 +367,12 @@ class ChatService(
                 if (updated != null) conversationRepo.updateConversationConfig(updated)
             }
             // 生成中的回复也算“已完成”，此时整理会把半截内容写进记忆
-            if (settings.rpMemory.enabled && !session.isGenerating) {
+            val assistant = settings.getAssistantOf(bound)
+            val memoryEnabled = when (assistant.memoryMode) {
+                AssistantMemoryMode.RP -> settings.rpMemory.enabled
+                AssistantMemoryMode.NORMAL -> assistant.enableMemory
+            }
+            if (memoryEnabled && !session.isGenerating) {
                 memoryConsolidationScheduler.onConversationOpened(bound)
             }
         }
@@ -767,7 +793,8 @@ class ChatService(
             val canCompress = regenerateNodeId == null || conversation.messageNodes.lastOrNull()?.id == regenerateNodeId
 
             val turn = requestFactory.createContext(settings, conversation)
-            val memoryEmbeddingPart = turn.memoryRecallTrace?.toUiToolPart()
+            val memoryEmbeddingPart =
+                turn.memoryRecallTrace?.toUiToolPart() ?: turn.memoryFileRecall?.toUiToolPart()
             val memoryEmbeddingNodeId = target.nodeId.takeIf {
                 memoryEmbeddingPart != null && target.continuedMessageId == null
             }
@@ -794,6 +821,7 @@ class ChatService(
                         takePendingParts = session.inbox::takeNotices,
                         pauseAfterTools = pause@{ message ->
                             if (!canCompress || compressionUseless) return@pause false
+                            if (!CompactionProfiles.weaveEnabled(turn.assistant.memoryMode)) return@pause false
                             // 同一条回复只试一次，压缩失败后接着它写时不再重试
                             if (message.id == session.autoCompressedReplyId) return@pause false
                             if (!reachesAutoCompressThreshold(turn.model, message.contextTokens())) return@pause false
@@ -870,9 +898,14 @@ class ChatService(
             val reason = checkNotNull(finishReason)
             // 等待审批时这一轮还没结束，标题、建议和记忆整理等审批之后再做
             if (reason !is AgentFinishReason.AwaitingApproval) {
+                runUiScriptVariables(turn, session)
                 sessionManager.launchWithSession(conversationId) { generateTitle(conversationId) }
                 sessionManager.launchWithSession(conversationId) { generateSuggestion(conversationId) }
-                if (turn.settings.rpMemory.enabled) {
+                val memoryActive = when (turn.assistant.memoryMode) {
+                    AssistantMemoryMode.RP -> turn.settings.rpMemory.enabled
+                    AssistantMemoryMode.NORMAL -> turn.assistant.enableMemory
+                }
+                if (memoryActive) {
                     memoryConsolidationScheduler.onTurnFinished(session.state.value)
                 }
             }
@@ -919,6 +952,46 @@ class ChatService(
         }
     }
 
+    /**
+     * 一轮结束后处理 UI 脚本变量。
+     *
+     * 主模型模式只在回复末尾的 json 代码块里取值，取到后把代码块从消息里摘掉；
+     * 分析模型模式单独发一次请求。两种模式的变量都写进会话变量文件，供 Lua 读取。
+     */
+    private suspend fun runUiScriptVariables(turn: ChatTurnContext, session: ConversationSession) {
+        val settings = turn.settings
+        if (!settings.uiScriptSettings.enabled || !settings.uiScriptSettings.variableSystemEnabled) return
+        if (settings.activeUiScriptsOf(turn.assistant).isEmpty()) return
+        runCatching {
+            if (settings.uiScriptSettings.variableMode == UiScriptVariableMode.MAIN_MODEL) {
+                val node = session.state.value.messageNodes.lastOrNull() ?: return@runCatching
+                val message = node.currentMessage
+                if (message.role != MessageRole.ASSISTANT) return@runCatching
+                var updates = emptyMap<String, String>()
+                val parts = message.parts.map { part ->
+                    if (part is UIMessagePart.Text) {
+                        val (text, vars) = UiScriptVariableEngine.extractMainModelVariables(part.text)
+                        updates = updates + vars
+                        part.copy(text = text)
+                    } else {
+                        part
+                    }
+                }
+                if (updates.isEmpty()) return@runCatching
+                session.update { it.upsertMessage(node.id, message.copy(parts = parts)) }
+                session.flush()
+                UiScriptVariableEngine.persist(context, session.id, updates)
+            } else {
+                val updates = UiScriptVariableEngine.analyze(
+                    settings = settings,
+                    assistant = turn.assistant,
+                    conversation = session.state.value,
+                ) ?: return@runCatching
+                UiScriptVariableEngine.persist(context, session.id, updates)
+            }
+        }.onFailure { Log.w(TAG, "runUiScriptVariables failed", it) }
+    }
+
     // 中途落库只是多一层保险，失败了不影响这一轮继续，结束时还会再存一次
     private suspend fun saveTurnCheckpoint(session: ConversationSession) {
         try {
@@ -930,12 +1003,8 @@ class ChatService(
         }
     }
 
-    // 模型不支持工具调用时，搜索和 MCP 工具都不会生效，提醒一下
     private fun warnIfToolsUnavailable(turn: ChatTurnContext, conversationId: Uuid) {
-        if (ModelAbility.TOOL in turn.model.abilities) return
-        if (shouldUseExternalWebSearch(turn.assistant, turn.model) ||
-            mcpManager.getAllAvailableTools(turn.assistant).isNotEmpty()
-        ) {
+        if (shouldWarnToolsUnavailable(turn.model, turn.tools)) {
             addError(
                 IllegalStateException(context.getString(R.string.tools_warning)),
                 conversationId,
@@ -1051,6 +1120,10 @@ class ChatService(
         keepRecentMessages: Int = 0,
     ): Result<Unit> = runCatching {
         withLoadedSession(conversationId) { session ->
+            val assistant = settingsStore.awaitLoaded().getAssistantOf(session.state.value)
+            check(CompactionProfiles.weaveEnabled(assistant.memoryMode)) {
+                "RP 记忆模式不使用上下文压缩"
+            }
             synchronized(session) {
                 // 生成中的回复还没写完，压缩不到它，检查点也不能插到它前面。
                 // 等审批时允许压缩：保留区可以把待审批的工具留在检查点之后
@@ -1080,6 +1153,7 @@ class ChatService(
             if (!settings.enableAutoCompress || !session.isInitialized) return null
             if (!session.canStartNextTurn || session.inbox.state.value.paused) return null
             val conversation = session.state.value
+            if (!CompactionProfiles.weaveEnabled(settings.getAssistantOf(conversation).memoryMode)) return null
             val reply = conversation.currentMessages.lastOrNull { it.role == MessageRole.ASSISTANT } ?: return null
             if (reply.id == session.autoCompressedReplyId) return null
             // 已经压缩过的话检查点在回复之后，这里取到的是 null
@@ -1141,7 +1215,12 @@ class ChatService(
     private fun reachesAutoCompressThreshold(model: Model, contextTokens: Int?): Boolean {
         val settings = settingsStore.settingsFlow.value
         if (!settings.enableAutoCompress || contextTokens == null || model.contextLength <= 0) return false
-        return contextTokens >= model.contextLength * settings.autoCompressThreshold
+        val budget = CompactionBudgetCalculator.compute(model.contextLength)
+        val threshold = minOf(
+            (model.contextLength * settings.autoCompressThreshold).toInt(),
+            model.contextLength - budget.headroom,
+        ).coerceAtLeast(1)
+        return contextTokens >= threshold
     }
 
     /**
@@ -1176,6 +1255,28 @@ class ChatService(
             // 被取消时任务槽可能已经换成别的任务，不能改它的状态
             if (currentCoroutineContext().isActive) session.setActivity(SessionActivity.Generating)
         }
+    }
+
+    private fun recentUserTexts(messages: List<UIMessage>): List<String> {
+        val candidates = messages.asSequence()
+            .filter { it.role == MessageRole.USER && !it.isContextCheckpoint }
+            .map { message ->
+                message.parts.filterIsInstance<UIMessagePart.Text>()
+                    .joinToString("\n") { it.text }
+                    .trim()
+            }
+            .filter { it.isNotBlank() }
+            .toList()
+            .takeLast(32)
+        var tokens = 0.0
+        val selected = mutableListOf<String>()
+        for (text in candidates.asReversed()) {
+            val cost = RtkCompressor.estimateTokens(text)
+            if (selected.isNotEmpty() && tokens + cost > 4_096) break
+            selected += text
+            tokens += cost
+        }
+        return selected.asReversed()
     }
 
     /**
@@ -1214,28 +1315,75 @@ class ChatService(
 
         // 必须和对话用同一个模型、同一套请求组装，才能命中提示词缓存
         val turn = requestFactory.createContext(settingsStore.awaitLoaded(), conversation)
-        val summary = requestFactory.generateCompressionSummary(
-            turn = turn,
-            messages = conversation.currentMessages.take(endIndex),
-            compressPrompt = buildCompressPrompt(
-                additionalPrompt = additionalPrompt,
-                locale = Locale.getDefault().displayName,
-                midTurn = midTurn,
-            ),
-        )
-
-        // 原消息原样保留，摘要插在压缩范围的最后一条消息之后。摘要生成期间对话可能已变化，
-        // 因此按节点定位插入到最新状态。
-        session.update { latest ->
-            val updated = latest.insertContextCheckpoint(
-                afterNodeId = nodes[endIndex - 1].id,
-                summary = summary,
-            ) ?: throw IllegalStateException(
-                context.getString(R.string.chat_page_compress_conversation_changed)
-            )
-            if (clearSuggestions) updated.copy(chatSuggestions = emptyList()) else updated
+        check(CompactionProfiles.weaveEnabled(turn.assistant.memoryMode)) {
+            "RP 记忆模式不使用上下文压缩"
         }
-        session.flush()
+        val profile = CompactionProfiles.of(turn.assistant.memoryMode)
+        val sourceMessages = conversation.currentMessages.take(endIndex)
+        val userTexts = recentUserTexts(sourceMessages)
+        val prompt = WeaveSummaryPrompt.build(
+            profile = profile,
+            additionalPrompt = additionalPrompt,
+            locale = Locale.getDefault().toLanguageTag(),
+            midTurn = midTurn,
+        )
+        var summary = requestFactory.generateCompressionSummary(
+            turn = turn,
+            messages = sourceMessages,
+            compressPrompt = prompt,
+        )
+        var materialized = WeaveSummaryPrompt.materializeUserSection(summary, userTexts, profile)
+        var audit = CompactionAudit.audit(profile, userTexts, materialized)
+        if (!audit.ok) {
+            val feedback = buildString {
+                appendLine()
+                appendLine("REPAIR REQUEST: 上一次摘要未通过审计（${audit.issues.joinToString()}）。")
+                appendLine("请重新输出完整摘要，保留所有有效要求、数字/单位、条件、极性与来源；不要新增原文没有的授权或批准。")
+            }
+            summary = requestFactory.generateCompressionSummary(
+                turn = turn,
+                messages = sourceMessages,
+                compressPrompt = prompt + feedback,
+            )
+            materialized = WeaveSummaryPrompt.materializeUserSection(summary, userTexts, profile)
+            audit = CompactionAudit.audit(profile, userTexts, materialized)
+        }
+        if (!audit.ok) {
+            throw IllegalStateException("压缩审计未通过：${audit.issues.joinToString()}")
+        }
+        val archiveId = Uuid.random().toString()
+        compactionArchive.write(
+            conversationId = conversation.id.toString(),
+            checkpointId = archiveId,
+            startNodeIndex = checkpointIndex + 1,
+            endNodeIndex = endIndex - 1,
+            nodes = nodes.subList(checkpointIndex + 1, endIndex),
+        ) ?: throw IllegalStateException("压缩归档写入失败")
+
+        try {
+            // 原消息原样保留，摘要插在压缩范围的最后一条消息之后。摘要生成期间对话可能已变化，
+            // 因此按节点定位插入到最新状态。
+            session.update { latest ->
+                val updated = latest.insertContextCheckpoint(
+                    afterNodeId = nodes[endIndex - 1].id,
+                    summary = materialized,
+                ) ?: throw IllegalStateException(
+                    context.getString(R.string.chat_page_compress_conversation_changed)
+                )
+                if (clearSuggestions) updated.copy(chatSuggestions = emptyList()) else updated
+            }
+            session.flush()
+        } catch (error: Throwable) {
+            compactionArchive.delete(conversation.id.toString(), archiveId)
+            throw error
+        }
+        compactionStats.recordCheckpoint(
+            messages = endIndex - checkpointIndex - 1,
+            sourceChars = sourceMessages.sumOf { message ->
+                message.parts.filterIsInstance<UIMessagePart.Text>().sumOf { it.text.length }
+            },
+            summaryChars = materialized.length,
+        )
     }
 
     // ---- 聊天页配置 ----
@@ -1251,9 +1399,20 @@ class ChatService(
             val conversation = session.state.value
             val stored = settings.getStoredAssistantOf(conversation)
             val updated = update(settings.getAssistantOf(conversation))
-            val assistant = updated.withoutConversationFields(conversation, stored)
+            val assistant = updated.withoutConversationFields(conversation, stored).let { candidate ->
+                if (candidate.isBuiltIn) {
+                    candidate.copy(modeInjectionIds = emptySet(), lorebookIds = emptySet())
+                } else {
+                    candidate
+                }
+            }
+            val conversationView = if (updated.isBuiltIn) {
+                updated.copy(modeInjectionIds = emptySet(), lorebookIds = emptySet())
+            } else {
+                updated
+            }
             session.updateMetadata(
-                transform = { it.withAssistantUpdate(updated, settings) },
+                transform = { it.withAssistantUpdate(conversationView, settings) },
                 persist = conversationRepo::updateConversationConfig,
             )
             if (assistant != stored) {
@@ -1467,11 +1626,20 @@ class ChatService(
         val session = sessionManager.getOrCreate(conversationId)
         discardQueuedMessages(session)
         session.replace(newConversation(conversationId), existsInDatabase = false) { previous ->
-            conversationRepo.getConversationById(conversationId)?.let { conversationRepo.deleteConversation(it) }
+            conversationRepo.getConversationById(conversationId)?.let { conversation ->
+                memoryRepository.invalidateSource(
+                    conversation.assistantId.toString(),
+                    conversationId.toString(),
+                )
+                conversationRepo.deleteConversation(conversation)
+            }
+            compactionArchive.deleteConversation(conversationId.toString())
             // 数据库那份不知道只在内存里出现过的附件
             previous?.let { filesManager.deleteChatFiles(it.files) }
         }
         sessionManager.removeIfIdle(session)
+        context.writeChatDraft(conversationId, null)
+        _conversationDeletedFlow.emit(conversationId)
         // 后台命令随会话一起终止, 撤销删除也不会恢复; 终止要等宽限期, 不阻塞删除
         appScope.launch { backgroundShellManager.killConversation(conversationId) }
         RpHubSnapshotPublisher.schedule(
@@ -1558,9 +1726,10 @@ class ChatService(
             session.state.value.turnNumberAtMessage(messageId)
         }
 
-        mutate(conversationId) { conversation ->
-            conversation.editMessage(messageId, parts.replaceUserRegexes(settings.getStoredAssistantOf(conversation)))
+        val conversation = mutate(conversationId) { current ->
+            current.editMessage(messageId, parts.replaceUserRegexes(settings.getStoredAssistantOf(current)))
         }
+        memoryRepository.invalidateStaleSources(conversation)
         if (turn != null) {
             rpMemoryManager.deleteFromTurn(conversationId.toString(), turn)
         }
@@ -1589,15 +1758,16 @@ class ChatService(
         nodeId: Uuid,
         selectIndex: Int
     ) {
-        mutate(conversationId) { conversation ->
-            val targetNode = conversation.messageNodes.firstOrNull { it.id == nodeId }
+        val conversation = mutate(conversationId) { current ->
+            val targetNode = current.messageNodes.firstOrNull { it.id == nodeId }
                 ?: throw NotFoundException("Message node not found")
             if (selectIndex !in targetNode.messages.indices) {
                 throw BadRequestException("Invalid selectIndex")
             }
-            if (targetNode.selectIndex == selectIndex) return@mutate conversation
-            conversation.selectBranch(nodeId, selectIndex)
+            if (targetNode.selectIndex == selectIndex) return@mutate current
+            current.selectBranch(nodeId, selectIndex)
         }
+        memoryRepository.invalidateStaleSources(conversation)
     }
 
     // 收藏记录在单独的表里，节点上的标记只用于显示，不需要落库
@@ -1614,10 +1784,11 @@ class ChatService(
         val turn = withLoadedSession(conversationId) { session ->
             session.state.value.turnNumberAtMessage(messageId)
         }
-        mutate(conversationId) { conversation ->
-            conversation.deleteMessage(messageId)
-                ?: if (failIfMissing) throw NotFoundException("Message not found") else conversation
+        val conversation = mutate(conversationId) { current ->
+            current.deleteMessage(messageId)
+                ?: if (failIfMissing) throw NotFoundException("Message not found") else current
         }
+        memoryRepository.invalidateStaleSources(conversation)
         if (turn != null) {
             rpMemoryManager.deleteFromTurn(conversationId.toString(), turn)
         }
@@ -1642,6 +1813,11 @@ class ChatService(
         if (session.isInitialized) finishInterruptedPendingTools(session)
     }
 }
+
+internal fun shouldWarnToolsUnavailable(model: Model, tools: List<me.rerere.ai.core.Tool>): Boolean =
+    ModelAbility.TOOL !in model.abilities && tools.any {
+        it.name != SHOW_IMAGE_TOOL_NAME && it.name != PRESENT_FILE_TOOL_NAME
+    }
 
 // 一批工具按顺序执行，最后一个有了结果就是都执行完了；模型开始回复后末尾是新内容，不再成立
 private fun UIMessage.endsWithExecutedTool(): Boolean =

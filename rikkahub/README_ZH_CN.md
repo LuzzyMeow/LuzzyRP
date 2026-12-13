@@ -1,99 +1,60 @@
 <div align="center">
-  <img src="docs/icon.png" alt="App 图标" width="100" />
-  <h1>RikkaHub</h1>
+  <img src="docs/icon.png" alt="LuzzyRi 图标" width="100" />
+  <h1>LuzzyRi</h1>
 
-一个原生Android LLM 聊天客户端，支持切换不同的供应商进行聊天 🤖💬
+**适合角色扮演、AI 协作和日常对话的原生 Android 客户端**
 
 [English](README.md) | [繁體中文](README_ZH_TW.md) | 简体中文
 
-点击链接加入群聊 👉 [【RikkaHub】](https://qm.qq.com/q/I8MSU0FkOu)
-
 </div>
 
-<div align="center">
-  <img src="docs/img/poster.png" alt="RikkaHub" width="800" />
-</div>
-
+> [!IMPORTANT]
+> **LuzzyRi 位于 `main` 的 `rikkahub/`，LuzzyRP WebView 版位于同一仓库根目录。**
+>
+> `LuzzyRP` 受限于 Android WebView 运行环境，在大体量角色卡、多资源渲染、长对话滚动、本地存储、文件导出、后台生成与系统集成方面均存在明显的性能与环境瓶颈。`LuzzyRi` 基于原生 Jetpack Compose 架构构建，拥有更流畅的滚动与渲染性能、原生的角色卡与多资源管理、完整的 RP 记忆与向量检索、UI 脚本与动态 HTML 渲染能力，并支持从 LuzzyRP / RikkaHub 一键无缝迁移。
 
 ## 🚀 下载
 
-🔗 [前往官网下载](https://rikka-ai.com/download)（推荐）
+前往 [GitHub Releases](https://github.com/LuzzyMeow/LuzzyRP/releases) 下载最新的 **`LuzzyRi-*-debug.apk`**。
 
-🔗 [前往 Google Play 下载](https://play.google.com/store/apps/details?id=me.rerere.rikkahub)
+| 源码目录 | 应用名 | 形态 | 推荐度 |
+| --- | --- | --- | --- |
+| `rikkahub/` | **LuzzyRi** | 原生 Android（Jetpack Compose） | **主力版本** |
+| `/` | LuzzyRP | RP-Hub WebView 封装壳 | 兼容维护 |
 
-> [!WARNING]
-> RikkaHub 存在许多 fork 版本，fork 版本出现问题与 RikkaHub 无关，请谨慎使用 fork 版本，避免隐私泄露或者过度索要权限问题。
+> [!NOTE]
+> 本项目仅发布 Debug 构建包（`com.luzzymeow.luzzyrp.rikkahub.debug`），未上架 Google Play，亦不代表上游 RikkaHub 官方版本。
 
-## 💖 赞助商
+## ✨ 核心特性
 
-| 赞助商 | 介绍 |
-|:---:|:---|
-| <img src="docs/sponsors/sta1n.png" alt="STA1N API" width="50" /><br /><b><a href="https://sta1n.ai">STA1N API🍪</a></b> | 感谢<a href="https://sta1n.ai">STA1N API</a>对本项目的赞助！主营 RP 的站。 |
-| <img src="docs/sponsors/api-mart.png" alt="APIMart" width="50" /><br /><b><a href="https://go.apimart.ai/gh-rikkahub">APIMart</a></b> | 感谢 APIMart 赞助了本项目！APIMart 是专注 AI 图片/视频生成的低价 API 平台，GPT-Image-2 低至 $0.006/张，1 美元可出图 160+ 张。图片、视频一套异步 API 通吃，提交任务拿 ID、回调取结果，跑批万张不超时、换模型不改代码。按量付费、无月费，通过<a href="https://go.apimart.ai/gh-rikkahub">此注册链接</a>注册即可开用。 |
-| <img src="docs/sponsors/suixiang.jpg" alt="随想AI中转" width="50" /><br /><b><a href="https://sui-xiang.com">随想AI中转</a></b> | 感谢<a href="https://sui-xiang.com">随想AI中转</a>对本项目的赞助！随想AI中转 是一家可靠高效的 API 中继服务提供商，提供 Claude、Codex、Gemini 等的中继服务。注重隐私的中转站·无数据倒卖·无模型掺水，隐私，透明，极速售后。新账户注册每日签到就送 0.5 元测试额度，充值额度 1:1，无需订阅，按量付费。多线路冗余、跨区域容灾、自动故障切换，长链路 SSE 不中断。99.9% 可用性，关键调用从不掉队。 |
-| <img src="docs/sponsors/ztest.png" alt="真测 ztest.ai" width="50" /><br /><b><a href="https://ztest.ai">真测 ztest.ai</a></b> | 感谢<a href="https://ztest.ai">真测 ztest.ai</a>对本项目的赞助！真测 ztest.ai 是一个 AI 中转站模型检测平台，检测结果数据全公开，23 项探针覆盖协议、身份、能力、内容完整性、安全性、性能六大维度，交叉印证识别伪造与降级。作为独立第三方验证平台，实时监测 AI 中转站的模型真实性、响应质量与服务可用性。 |
-| <img src="docs/sponsors/maru.png" alt="MaruCode" width="50" /><br /><b><a href="https://api.muteki.site/register?aff=Rikkahub&promo=Rikkahub">MaruCode</a></b> | <b><a href="https://api.muteki.site/register?aff=Rikkahub&promo=Rikkahub">MaruCode</a></b> 是一家偶尔做做慈善的小破站 API，自营号池，主要提供 Codex、Claude Code、GPT Image 等主流模型，支持 Websocket 协议，明码标价(Codex 0.25x, CC 1.5x)，透明汇率(1:1)，<a href="https://api.muteki.site/register?aff=Rikkahub&promo=Rikkahub">新用户注册送 2 刀</a>。<a href="https://images-2.muteki.site">生图工作台🖼️</a> |
-| <img src="docs/sponsors/naapi.png" alt="钠API" width="50" /><br /><b><a href="https://naapi.cc/register?aff=rikkahub">钠API</a></b> | 感谢<a href="https://naapi.cc/register?aff=rikkahub">钠API</a>对本项目的赞助！钠API（naapi.cc）是 OpenAI 兼容的 LLM 网关，以优惠价格提供 OpenAI、Anthropic、Google 等 300+ 模型访问。一个 base URL 加一个 key 即可接入；多线路冗余、自动故障切换，长链路 SSE 不中断；按量付费、充值额度 1:1，无订阅、无隐藏加价。 |
+- **Studio 原生界面（`1.1.19`，构建 `127`）**：逐页 Studio 主题与负圆角崩溃修复之外，补强 Craft 在国内的下载与更新：移除停靠镜像、逐镜像 SHA-256 校验、更新清单国内镜像优先、Python 固定校验值、Ubuntu Rootfs 国内镜像回退。
+- 💌 **完整角色卡生态导入**：支持酒馆 V2/V3 PNG、JSON 以及 **RisuAI CharX Embedded JPEG（`.jpeg` / `.charx`）**，自动提取头像、多套角色立绘/扩展资源、角色设定、世界书、背景嵌入脚本、正则与触发脚本并自动绑定到该角色。
+- 🧩 **UI 脚本与动态 HTML 面板**：内置独立的 UI 脚本管理（支持变量系统与变量分析模型、背景嵌入脚本含 `{{bg::name}}` / `{{audio::name}}`、角色级正则组与 Lua/宏触发器），支持角色开场白与聊天消息中的动画 HTML 与交互按钮。
+- 🧠 **RP-Hub 逐轮总结与增强向量记忆**：按会话严格隔离，支持逐轮总结、二次压缩、增强模式向量召回、`[M#]` 可点击引用溯源与压缩预测统计。
+- 📚 **预设、世界书与 RP 工具**：内置 RP-Hub / Luzzy 预设体系、世界书多角色绑定、关键词检索（RpGrep）与随机生成（RpRandom），以及开箱即用的 Anysearch 联网搜索。
+- 🔄 **配置迁移与双端互通**：支持直接读取 LuzzyRP 实时交接快照与 RikkaHub 备份/数据库，保留历史聊天、角色卡、世界书与记忆。
+- 🛠️ **多供应商与完整扩展**：支持 OpenAI、Google、Anthropic 等自定义供应商、MCP、Agent Skills、工作区、AI 翻译与多端 Web 访问。
 
-## ✨ 功能特色
+## 🛠️ 构建
 
-- 🎨 现代化安卓APP设计（Material 3 Expressive / 预测性返回）
-- 📦 工作区：基于 proot 的 Linux 智能体环境
-- 📱 Phone Use：让 AI 操控手机
-- 🎬 媒体生成（图片、视频）
-- 🔄 多种类型的供应商支持，自定义 API / URL / 模型（目前支持 OpenAI、Google、Anthropic）
-- 🖥️ Web多端访问支持
-- 🛠️ MCP 与 Skills 支持
-- 📝 Markdown 渲染（支持代码高亮、数学公式、表格、Mermaid）
-- 🔍 搜索功能（Exa、Tavily、Zhipu、LinkUp、Brave、Perplexity、..）
-- 🧩 Prompt 变量（模型名称、时间等）
-- 🤳 二维码导出和导入提供商
-- 🤖 智能体自定义
-- 🧠 基于文件的记忆
-- 📝 AI翻译
-- 🌐 自定义HTTP请求头和请求体
-- 💌 SillyTavern 角色卡导入
+环境要求：JDK 21、Android SDK（compileSdk 37.2 / targetSdk 37 / minSdk 26）、pnpm（用于 `web-ui`）。
 
-## ✨ 开发
+```powershell
+# 首次构建前安装 web-ui 依赖
+cd web-ui
+pnpm install --frozen-lockfile
+cd ..
 
-> [!IMPORTANT]
-> 本项目不接受 Pull Request（PR）。
+# 构建 Debug APK
+.\gradlew.bat :app:assembleGithubDebug --no-daemon --no-configuration-cache
+```
 
-本项目使用[Android Studio](https://developer.android.com/studio)开发。
+构建产物位于 `app/build/outputs/apk/github/debug/app-github-universal-debug.apk`。
 
-技术栈文档:
+## 🙏 致谢与上游
 
-- [Kotlin](https://kotlinlang.org/) (开发语言)
-- [Koin](https://insert-koin.io/) (依赖注入)
-- [Jetpack Compose](https://developer.android.com/jetpack/compose) (UI 框架)
-- [DataStore](https://developer.android.com/topic/libraries/architecture/datastore?hl=zh-cn#preferences-datastore) (
-  偏好数据存储)
-- [Room](https://developer.android.com/training/data-storage/room) (数据库)
-- [Coil](https://coil-kt.github.io/coil/) (图片加载)
-- [Material 3 Expressive](https://m3.material.io/) (UI 设计)
-- [Navigation 3](https://developer.android.com/guide/navigation/navigation-3) (导航)
-- [Okhttp](https://square.github.io/okhttp/) (HTTP 客户端)
-- [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) (Json序列化)
-
-> [!TIP]
-> 你需要在 `app` 文件夹下添加 `google-services.json` 文件才能构建应用。
-
-## 💰 捐赠
-
-* [Ko-fi](https://ko-fi.com/reovodev)
-* [爱发电](https://afdian.com/a/reovo)
-
-## ⭐ Star History
-
-如果喜欢这个项目，请给个Star ⭐
-
-<a href="https://www.star-history.com/?type=date&repos=re-ovo%2Frikkahub">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=re-ovo/rikkahub&type=date&theme=dark&legend=top-left&sealed_token=qSytWeq7LkzQQViTjK0MYlvvA_qkfuwjOxOqgbRpLUZZwok5rO6LXhpVL7Mq-q3o89BfKpzE7g66BCy18H6eiqTsD8czD0J-HejLqmHy-npcvCTHu11wZw" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=re-ovo/rikkahub&type=date&legend=top-left&sealed_token=qSytWeq7LkzQQViTjK0MYlvvA_qkfuwjOxOqgbRpLUZZwok5rO6LXhpVL7Mq-q3o89BfKpzE7g66BCy18H6eiqTsD8czD0J-HejLqmHy-npcvCTHu11wZw" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=re-ovo/rikkahub&type=date&legend=top-left&sealed_token=qSytWeq7LkzQQViTjK0MYlvvA_qkfuwjOxOqgbRpLUZZwok5rO6LXhpVL7Mq-q3o89BfKpzE7g66BCy18H6eiqTsD8czD0J-HejLqmHy-npcvCTHu11wZw" />
- </picture>
-</a>
+- 上游项目：[RikkaHub](https://github.com/rikkahub/rikkahub)（原作者 re-ovo）
+- RP 生态参考：[RP-Hub](https://github.com/STA1N156/RP-Hub) 与 RisuAI CharX V3 规范
 
 ## 📄 许可证
 

@@ -30,14 +30,23 @@ import me.rerere.rikkahub.data.ai.tools.dialogueMessages
 import me.rerere.rikkahub.data.ai.tools.memoryWritePath
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.firstAvailableChatModel
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.datastore.getAssistantById
+import me.rerere.rikkahub.data.datastore.getCurrentFastModel
 import me.rerere.rikkahub.data.db.dao.MemoryConsolidationDAO
 import me.rerere.rikkahub.data.db.entity.MemoryConsolidationEntity
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.AssistantMemoryMode
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.data.model.MemoryFactEvidence
+import me.rerere.rikkahub.data.model.MemoryFactSourceRef
 import me.rerere.rikkahub.data.model.MemoryFile
+import me.rerere.rikkahub.data.db.entity.MemoryFactSourceEntity
+import me.rerere.rikkahub.data.model.memoryFactHash
+import me.rerere.rikkahub.data.model.memoryFactLines
+import me.rerere.rikkahub.data.model.memorySourceTextHash
 import me.rerere.rikkahub.data.model.getChatModelOf
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.MemoryRepository
@@ -53,6 +62,8 @@ private const val MAX_CONVERSATIONS_PER_RUN = 8
 private const val MAX_SCANNED_CONVERSATIONS = 50
 private const val MAX_TURNS_PER_CONVERSATION = 12
 private const val MAX_TRANSCRIPT_LENGTH = 60_000
+// 单个对话的一批也用同样的字符预算；同时间戳的 12 轮若全是长文本，会超出一次整理的成本
+private const val MAX_BATCH_TRANSCRIPT_CHARS = 60_000
 private const val RECENT_CONTEXT_MESSAGES = 6
 private const val RECENT_CONTEXT_MESSAGE_LENGTH = 500
 private const val USER_MESSAGE_LENGTH = 8000
@@ -80,7 +91,8 @@ class MemoryConsolidator(
     override suspend fun pendingOf(conversation: Conversation): PendingMemoryConversation? =
         withContext(Dispatchers.IO) {
             val assistant = settingsStore.awaitLoaded().getAssistantById(conversation.assistantId)
-                ?.takeIf { it.enableMemory } ?: return@withContext null
+                ?.takeIf { it.enableMemory && it.memoryMode == AssistantMemoryMode.NORMAL }
+                ?: return@withContext null
             val pending = loadPendingTurns(conversation)
             if (pending.turns.isEmpty()) {
                 null
@@ -95,7 +107,9 @@ class MemoryConsolidator(
         }
 
     override suspend fun memoryIdsWithUpdates(): List<String> = withContext(Dispatchers.IO) {
-        val assistants = settingsStore.awaitLoaded().assistants.filter { it.enableMemory }
+        val assistants = settingsStore.awaitLoaded().assistants.filter {
+            it.enableMemory && it.memoryMode == AssistantMemoryMode.NORMAL
+        }
         if (assistants.isEmpty()) return@withContext emptyList()
         val updated = consolidationDao.getAssistantIdsWithUpdatedConversations(
             assistantIds = assistants.map { it.id.toString() },
@@ -107,7 +121,11 @@ class MemoryConsolidator(
     override suspend fun findPending(memoryId: String): List<PendingMemoryConversation> =
         withContext(Dispatchers.IO) {
             val assistants = settingsStore.awaitLoaded().assistants
-                .filter { it.enableMemory && it.memoryId == memoryId }
+                .filter {
+                    it.enableMemory &&
+                        it.memoryMode == AssistantMemoryMode.NORMAL &&
+                        it.memoryId == memoryId
+                }
             // 开着和关了自动整理的助手分开找：混在一起截断的话，关了的助手的对话一直不整理、一直排在前面，
             // 会把要自动整理的对话挤掉
             assistants.partition { it.autoConsolidateMemory }.toList()
@@ -128,7 +146,7 @@ class MemoryConsolidator(
 
     override suspend fun markConsolidated(conversation: Conversation) {
         withContext(Dispatchers.IO) {
-            advance(conversation.id, maxOf(System.currentTimeMillis(), conversation.updateAt.toEpochMilli()))
+            advance(conversation.id, maxOf(System.currentTimeMillis(), conversation.updateAt.toEpochMilli()), null)
         }
     }
 
@@ -177,7 +195,9 @@ class MemoryConsolidator(
             ?: error("No model available")
         val providerSetting = model.findProvider(settings.providers) ?: error("Provider not found")
         // 自动整理只增改；删文件只在用户手动要求清理整个记忆库时才允许
-        val tools = buildMemoryTools(memoryRepository, memoryId)
+        val tools = buildMemoryTools(memoryRepository, memoryId) { path, content, _, evidence ->
+            persistFactEvidence(memoryId, assistantIds, path, content, evidence)
+        }
             .filter { fullReview || it.name != MemoryToolNames.DELETE } +
             createMemoryConversationTools(conversationRepo, assistantIds)
         val systemPrompt = buildMemoryConsolidationPrompt(fullReview)
@@ -218,15 +238,21 @@ class MemoryConsolidator(
             Logging.log(TAG, "consolidate $memoryId: stopped after $MAX_STEPS steps")
         }
 
-        // 生成中途失败会抛出，走不到这里：进度不推进，下次连同新的轮次一起重试
-        val advanced = batches.filter { batch ->
-            batch.pending.consolidatedThrough?.let { advance(batch.conversation.id, it) } == true
-        }
-
         val steps = finished.message.getTools()
         val touched = steps.mapNotNull { it.memoryWritePath() }
             .map { MemoryFile.normalizePath(it) ?: it }
             .distinct()
+        val shouldAdvance = finished.reason != AgentFinishReason.StepLimitReached || touched.isNotEmpty()
+        // 生成中途失败会抛出，走不到这里；步数耗尽且未写入任何记忆时也不推进水位线，留待下次重试
+        val advanced = if (shouldAdvance) {
+            batches.filter { batch ->
+                batch.pending.consolidatedThrough?.let {
+                    advance(batch.conversation.id, it, batch.pending.consolidatedThroughMessageId)
+                } == true
+            }
+        } else {
+            emptyList()
+        }
         val remaining = memoryRepository.getFiles(memoryId).associateBy { it.path }
         return MemoryConsolidationRun(
             memoryId = memoryId,
@@ -239,24 +265,81 @@ class MemoryConsolidator(
         )
     }
 
+    private suspend fun persistFactEvidence(
+        memoryId: String,
+        assistantIds: Set<Uuid>,
+        path: String,
+        content: String,
+        evidence: List<MemoryFactEvidence>,
+    ) {
+        val factSources = memoryRepository.factSources ?: return
+        val normalizedPath = MemoryFile.normalizePath(path) ?: return
+        val lines = memoryFactLines(content)
+        val records = evidence.flatMap { fact ->
+            val factLine = fact.factText.trim()
+            if (factLine !in lines) return@flatMap emptyList()
+            fact.sources.mapNotNull { source ->
+                val conversationId = runCatching { Uuid.parse(source.conversationId) }.getOrNull() ?: return@mapNotNull null
+                val nodeId = runCatching { Uuid.parse(source.nodeId) }.getOrNull() ?: return@mapNotNull null
+                val messageId = runCatching { Uuid.parse(source.messageId) }.getOrNull() ?: return@mapNotNull null
+                val conversation = conversationRepo.getConversationById(conversationId)
+                    ?.takeIf { it.assistantId in assistantIds } ?: return@mapNotNull null
+                val node = conversation.messageNodes.firstOrNull { it.id == nodeId }
+                    ?.takeIf { it.currentMessage.id == messageId } ?: return@mapNotNull null
+                val message = node.currentMessage.takeIf { it.role == MessageRole.USER } ?: return@mapNotNull null
+                MemoryFactSourceEntity(
+                    assistantId = memoryId,
+                    path = normalizedPath,
+                    factHash = memoryFactHash(factLine),
+                    factText = factLine,
+                    conversationId = conversationId.toString(),
+                    nodeId = nodeId.toString(),
+                    messageId = messageId.toString(),
+                    sourceTextHash = memorySourceTextHash(message.toText()),
+                )
+            }
+        }
+        factSources.upsertAll(records)
+    }
+
     private suspend fun loadPendingTurns(conversation: Conversation): PendingMemoryTurns {
         val messages = conversation.dialogueMessages()
-        val consolidatedAt = consolidationDao.getConsolidatedAt(conversation.id.toString())
-            // 第一次见到这个对话：定下从哪里开始整理并记下来，这之后的轮次一轮都不会被跳过
-            ?: initialMemoryProgress(messages).also { advance(conversation.id, it) }
+        val storedProgress = consolidationDao.getConsolidatedAt(conversation.id.toString())
+        val consolidatedAt = storedProgress ?: initialMemoryProgress(messages)
+        val consolidatedMessageId = if (storedProgress == null) {
+            advance(conversation.id, consolidatedAt, null)
+            null
+        } else {
+            consolidationDao.getConsolidatedMessageId(conversation.id.toString())?.let {
+                runCatching { Uuid.parse(it) }.getOrNull()
+            }
+        }
         val pending = pendingMemoryTurns(
             messages = messages,
             updatedAt = conversation.updateAt.toEpochMilli(),
             consolidatedAt = consolidatedAt,
+            consolidatedMessageId = consolidatedMessageId,
         )
         // 没有新的轮次（比如只是重新生成了回复）也推进进度，免得每次扫描都把它读出来
-        if (pending.turns.isEmpty()) pending.consolidatedThrough?.let { advance(conversation.id, it) }
+        if (pending.turns.isEmpty()) pending.consolidatedThrough?.let {
+            advance(conversation.id, it, pending.consolidatedThroughMessageId)
+        }
         return pending
     }
 
     // 返回进度是否写进去了
-    private suspend fun advance(conversationId: Uuid, consolidatedAt: Long): Boolean = runCatching {
-        consolidationDao.upsert(MemoryConsolidationEntity(conversationId.toString(), consolidatedAt))
+    private suspend fun advance(
+        conversationId: Uuid,
+        consolidatedAt: Long,
+        messageId: Uuid?,
+    ): Boolean = runCatching {
+        consolidationDao.upsert(
+            MemoryConsolidationEntity(
+                conversationId = conversationId.toString(),
+                consolidatedAt = consolidatedAt,
+                consolidatedMessageId = messageId?.toString(),
+            )
+        )
     }.onFailure {
         // 对话在整理期间被删掉时外键约束会拒绝写入
         Logging.log(TAG, "advance $conversationId: $it")
@@ -276,7 +359,11 @@ private class Batch(val conversation: Conversation, val pending: PendingMemoryTu
                 .toMemoryTranscript(RECENT_CONTEXT_MESSAGE_LENGTH, RECENT_CONTEXT_MESSAGE_LENGTH),
             newTurns = pending.turns
                 .flatMap { it.messages }
-                .toMemoryTranscript(USER_MESSAGE_LENGTH, ASSISTANT_MESSAGE_LENGTH),
+                .toMemoryTranscript(USER_MESSAGE_LENGTH, ASSISTANT_MESSAGE_LENGTH) { _, message ->
+                    if (message.role != MessageRole.USER) return@toMemoryTranscript null
+                    val node = conversation.messageNodes.firstOrNull { it.currentMessage.id == message.id }
+                    node?.let { "E:${conversation.id}:${it.id}:${message.id}" }
+                },
         )
     }
 }
@@ -297,8 +384,12 @@ private fun Settings.consolidationModel(
 ): Pair<Model, ReasoningLevel>? {
     fun toolModel(id: Uuid?) = id?.let { findModelById(it) }?.takeIf { ModelAbility.TOOL in it.abilities }
     val (model, reasoningLevel) = toolModel(memoryModelId)?.let { it to memoryModelReasoningLevel }
-        ?: toolModel(fastModelId)?.let { it to fastModelReasoningLevel }
-        ?: (conversation?.let { getChatModelOf(it) } ?: findModelById(assistant.chatModelId ?: chatModelId))
+        ?: getCurrentFastModel()?.takeIf { ModelAbility.TOOL in it.abilities }
+            ?.let { it to fastModelReasoningLevel }
+        ?: (conversation?.let { getChatModelOf(it) }
+            ?: findModelById(assistant.chatModelId)
+            ?: firstAvailableChatModel)
+            ?.takeIf { ModelAbility.TOOL in it.abilities }
             ?.let { it to fastModelReasoningLevel }
         ?: return null
     return model.copy(tools = emptySet()) to reasoningLevel
@@ -327,6 +418,22 @@ internal suspend fun <T> collectPending(
  * 一轮对话：一条用户消息和它之后直到下一条用户消息之前的回复，消息带着在对话里的位置。
  * 空闲时的运行时通知也存成用户消息，同样单独成一轮。
  */
+// 估算这条轮次交给模型时的 transcript 体积；超长消息已按截断长度计入
+private fun MemoryTurn.approximateTranscriptChars(): Int =
+    minOf(userMessage.toText().trim().length, USER_MESSAGE_LENGTH) + 8 +
+        messages.drop(1).sumOf { minOf(it.value.toText().trim().length, ASSISTANT_MESSAGE_LENGTH) + 1 }
+
+// 至少带一轮，否则永远轮不到；余下的轮次由调用方和游标留给下一次
+internal fun List<MemoryTurn>.takeWithinTranscriptBudget(maxChars: Int): List<MemoryTurn> {
+    var used = 0
+    for ((index, turn) in withIndex()) {
+        val cost = turn.approximateTranscriptChars()
+        if (index > 0 && used + cost > maxChars) return take(index)
+        used += cost
+    }
+    return this
+}
+
 internal class MemoryTurn(val messages: List<IndexedValue<UIMessage>>) {
     val position: Int get() = messages.first().index
     val userMessage: UIMessage get() = messages.first().value
@@ -345,6 +452,7 @@ internal class PendingMemoryTurns(
     val totalTurns: Int,
     /** 整理完 [turns] 后进度应推进到的时间，没有可推进的内容时为 null */
     val consolidatedThrough: Long?,
+    val consolidatedThroughMessageId: Uuid? = null,
 )
 
 // 按用户消息切成轮；压缩检查点是模型写的摘要，不是用户说的话。
@@ -385,13 +493,23 @@ internal fun pendingMemoryTurns(
     messages: List<UIMessage>,
     updatedAt: Long,
     consolidatedAt: Long,
+    consolidatedMessageId: Uuid? = null,
     timeZone: TimeZone = TimeZone.currentSystemDefault(),
 ): PendingMemoryTurns {
     fun UIMessage.time() = createdAt.toInstant(timeZone).toEpochMilliseconds()
 
     val turns = memoryTurnsOf(messages)
-    var pending = turns.filter { it.userMessage.time() > consolidatedAt }
-    var consolidatedThrough = maxOf(updatedAt, turns.lastOrNull()?.messages?.last()?.value?.time() ?: 0)
+    val cursorPosition = consolidatedMessageId?.let { id ->
+        turns.indexOfFirst { it.userMessage.id == id }
+    } ?: -1
+    var pending = turns.filterIndexed { index, turn ->
+        if (cursorPosition >= 0) index > cursorPosition else turn.userMessage.time() > consolidatedAt
+    }
+    var consolidatedThrough = maxOf(
+        consolidatedAt,
+        turns.lastOrNull()?.messages?.last()?.value?.time() ?: 0,
+        updatedAt.takeIf { consolidatedMessageId == null } ?: 0,
+    )
     val last = turns.lastOrNull()
     if (last != null && !last.isFinished) {
         // 最后一轮还没结束：留到下次，进度停在它前面
@@ -400,7 +518,9 @@ internal fun pendingMemoryTurns(
     }
 
     pending = pending.filter { it.hasUserText }
-    val batch = pending.take(MAX_TURNS_PER_CONVERSATION)
+    val batch = pending
+        .take(MAX_TURNS_PER_CONVERSATION)
+        .takeWithinTranscriptBudget(MAX_BATCH_TRANSCRIPT_CHARS)
     if (batch.isNotEmpty()) {
         val batchEnd = batch.last().userMessage.time()
         // 积压超过一次能处理的量（比如模型连续失败）时从最早的开始，进度只推进到这一批为止，
@@ -413,10 +533,22 @@ internal fun pendingMemoryTurns(
         consolidatedThrough = maxOf(consolidatedThrough, batchEnd)
     }
 
+    val batchCursor = batch.lastOrNull()?.userMessage?.id
+    val moreAtBatchTimestamp = batch.lastOrNull()?.let { last ->
+        pending.drop(batch.size).any { it.userMessage.time() == last.userMessage.time() }
+    } == true
+    // 游标指向的消息被编辑或删除后，已经无从续批；这次写入把旧游标清掉，避免反复调度
+    val cursorMissing = consolidatedMessageId != null && cursorPosition < 0
+    val hasCursorBoundary = batch.isNotEmpty() || consolidatedMessageId != null
     return PendingMemoryTurns(
         turns = batch,
-        totalTurns = pending.size,
-        consolidatedThrough = consolidatedThrough.takeIf { it > consolidatedAt },
+        totalTurns = batch.size,
+        consolidatedThrough = consolidatedThrough.takeIf { it > consolidatedAt || hasCursorBoundary },
+        consolidatedThroughMessageId = when {
+            batch.isNotEmpty() -> batchCursor.takeIf { moreAtBatchTimestamp }
+            cursorMissing -> null
+            else -> consolidatedMessageId
+        },
     )
 }
 
@@ -425,12 +557,16 @@ internal fun pendingMemoryTurns(
  *
  * 主对话里按用户要求改过记忆的地方单独标一行，整理器要以用户的明确修改为准。
  */
-internal fun List<IndexedValue<UIMessage>>.toMemoryTranscript(userLength: Int, assistantLength: Int): String =
-    flatMap { (position, message) ->
-        val maxLength = if (message.role == MessageRole.USER) userLength else assistantLength
-        val text = message.toText().trim().let { if (it.length > maxLength) it.take(maxLength) + "..." else it }
-        val memoryWrites = message.getTools().mapNotNull { tool ->
-            tool.memoryWritePath()?.let { "[assistant updated memory: ${tool.toolName} $it]" }
-        }
-        listOfNotNull("[${message.role.name} #$position]: $text".takeIf { text.isNotEmpty() }) + memoryWrites
-    }.joinToString("\n\n")
+internal fun List<IndexedValue<UIMessage>>.toMemoryTranscript(
+    userLength: Int,
+    assistantLength: Int,
+    evidenceId: (Int, UIMessage) -> String? = { _, _ -> null },
+): String = flatMap { (position, message) ->
+    val maxLength = if (message.role == MessageRole.USER) userLength else assistantLength
+    val text = message.toText().trim().let { if (it.length > maxLength) it.take(maxLength) + "..." else it }
+    val memoryWrites = message.getTools().mapNotNull { tool ->
+        tool.memoryWritePath()?.let { "[assistant updated memory: ${tool.toolName} $it]" }
+    }
+    val evidence = evidenceId(position, message)?.let { " $it" }.orEmpty()
+    listOfNotNull("[${message.role.name} #$position$evidence]: $text".takeIf { text.isNotEmpty() }) + memoryWrites
+}.joinToString("\n\n")

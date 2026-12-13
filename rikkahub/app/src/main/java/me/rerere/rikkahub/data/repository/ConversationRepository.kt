@@ -20,10 +20,12 @@ import me.rerere.rikkahub.data.db.dao.MessageNodeDAO
 import me.rerere.rikkahub.data.db.entity.ConversationEntity
 import me.rerere.rikkahub.data.db.entity.MessageNodeEntity
 import me.rerere.rikkahub.data.db.fts.MessageFtsManager
+import me.rerere.rikkahub.data.db.fts.MessageSearchResult
 import me.rerere.rikkahub.data.db.fts.MessageSearchSort
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.MessageNode
+import me.rerere.rikkahub.data.model.shouldInheritAssistantBinding
 import me.rerere.rikkahub.utils.JsonInstant
 import java.time.Instant
 import kotlin.uuid.Uuid
@@ -309,7 +311,51 @@ class ConversationRepository(
         }
     }
 
+    suspend fun searchMessages(
+        keyword: String,
+        conversationId: Uuid,
+    ): List<MessageSearchResult> =
+        messageFtsManager.search(keyword, conversationId = conversationId.toString())
+
     suspend fun getAllConversationIds(): List<String> = conversationDAO.getAllIds()
+
+    /**
+     * 角色设置页改动预设/世界书绑定时同步到已有会话。
+     *
+     * 会话一旦落库会固定一份绑定；这里只覆盖仍然沿用旧助手绑定的会话，
+     * 在聊天页里单独改过绑定的会话保持原样。
+     */
+    suspend fun syncAssistantInjectionBindings(
+        assistantId: Uuid,
+        previousModeInjectionIds: Set<Uuid>,
+        newModeInjectionIds: Set<Uuid>,
+        previousLorebookIds: Set<Uuid>,
+        newLorebookIds: Set<Uuid>,
+    ) {
+        if (previousModeInjectionIds == newModeInjectionIds && previousLorebookIds == newLorebookIds) {
+            return
+        }
+        conversationDAO.getAllOfAssistant(assistantId.toString()).forEach { row ->
+            val modeIds = runCatching {
+                JsonInstant.decodeFromString<Set<Uuid>>(row.modeInjectionIds)
+            }.getOrDefault(emptySet())
+            val lorebookIds = runCatching {
+                JsonInstant.decodeFromString<Set<Uuid>>(row.lorebookIds)
+            }.getOrDefault(emptySet())
+            val inheritsMode = shouldInheritAssistantBinding(modeIds, previousModeInjectionIds)
+            val inheritsLorebook = shouldInheritAssistantBinding(lorebookIds, previousLorebookIds)
+            if (!inheritsMode && !inheritsLorebook) return@forEach
+            conversationDAO.updateInjectionBindings(
+                id = row.id,
+                modeInjectionIds = JsonInstant.encodeToString(
+                    if (inheritsMode) newModeInjectionIds else modeIds
+                ),
+                lorebookIds = JsonInstant.encodeToString(
+                    if (inheritsLorebook) newLorebookIds else lorebookIds
+                ),
+            )
+        }
+    }
 
     suspend fun existsConversationById(uuid: Uuid): Boolean {
         return conversationDAO.existsById(uuid.toString())

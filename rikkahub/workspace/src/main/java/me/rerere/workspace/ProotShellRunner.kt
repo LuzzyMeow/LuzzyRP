@@ -197,7 +197,7 @@ class ProotShellRunner(
             "/usr/bin/env",
             "-i",
             "HOME=${WorkspaceManager.ROOTFS_HOME_DIR}",
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "PATH=/python/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "TERM=xterm-256color",
             "LANG=C.UTF-8",
             "LC_ALL=C.UTF-8",

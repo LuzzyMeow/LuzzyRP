@@ -179,6 +179,10 @@ class SettingsStore internal constructor(
         val LOREBOOKS = stringPreferencesKey("lorebooks")
         val QUICK_MESSAGES = stringPreferencesKey("quick_messages")
 
+        // UI 脚本
+        val UI_SCRIPTS = stringPreferencesKey("ui_scripts")
+        val UI_SCRIPT_SETTINGS = stringPreferencesKey("ui_script_settings")
+
         // 备份提醒
         val BACKUP_REMINDER_CONFIG = stringPreferencesKey("backup_reminder_config")
 

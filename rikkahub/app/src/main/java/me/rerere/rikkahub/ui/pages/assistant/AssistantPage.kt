@@ -9,6 +9,7 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Tick01
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -23,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,10 +61,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import me.rerere.hugeicons.stroke.MessageAdd01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.AssistantMemoryMode
 import me.rerere.rikkahub.data.model.withRpCardDefaults
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.ui.components.nav.BackButton
@@ -72,6 +76,7 @@ import me.rerere.rikkahub.ui.components.ui.ItemActionMenu
 import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TagType
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
+import me.rerere.rikkahub.ui.components.ui.StudioStatusPanel
 import me.rerere.rikkahub.ui.components.ui.longPressReorder
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.hooks.EditState
@@ -79,7 +84,8 @@ import me.rerere.rikkahub.ui.hooks.EditStateContent
 import me.rerere.rikkahub.ui.hooks.heroAnimation
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.pages.assistant.detail.AssistantImporter
-import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.pages.assistant.detail.MemoryChoiceDialog
+import me.rerere.rikkahub.utils.navigateToChatPage
 import me.rerere.ui.components.RikkaConfirmDialog
 import org.koin.androidx.compose.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
@@ -94,6 +100,7 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
         vm.addAssistant(it)
     }
     val navController = LocalNavController.current
+    val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     // 搜索关键词状态
@@ -102,26 +109,30 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
     var selectedTagIds by remember { mutableStateOf(emptySet<Uuid>()) }
     // 待删除的助手
     var deleteTarget by remember { mutableStateOf<Assistant?>(null) }
+    var deleteUiScripts by remember { mutableStateOf(false) }
+    var deleteLorebooks by remember { mutableStateOf(false) }
     // 待复制的助手(仅在有独立记忆时需要询问是否一并复制)
     var cloneTarget by remember { mutableStateOf<Assistant?>(null) }
     var cloneWithMemories by remember { mutableStateOf(false) }
 
     // 根据搜索关键词和选中的标签过滤助手
     val filteredAssistants = remember(settings.assistants, selectedTagIds, searchQuery) {
-        settings.assistants.filter { assistant ->
+        val filtered = settings.assistants.filter { assistant ->
             val matchesSearch = searchQuery.isBlank() ||
                 assistant.name.contains(searchQuery, ignoreCase = true)
             val matchesTags = selectedTagIds.isEmpty() ||
                 assistant.tags.any { tagId -> tagId in selectedTagIds }
             matchesSearch && matchesTags
         }
+        filtered.filter { it.isBuiltIn } +
+            filtered.filterNot { it.isBuiltIn }
     }
 
     Scaffold(
         topBar = {
             LargeFlexibleTopAppBar(
                 title = {
-                    Text(stringResource(R.string.assistant_page_title))
+                    Text(stringResource(R.string.studio_roles_library))
                 },
                 navigationIcon = {
                     BackButton()
@@ -135,11 +146,14 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                     }
                 },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -152,11 +166,17 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
             val lazyListState = rememberLazyListState()
             val isFiltering = selectedTagIds.isNotEmpty() || searchQuery.isNotBlank()
             val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-                if (!isFiltering) {
-                    val newAssistants = settings.assistants.toMutableList().apply {
-                        add(to.index, removeAt(from.index))
+                if (isFiltering) return@rememberReorderableLazyListState
+                vm.updateSettings { latest ->
+                    val moved = latest.assistants.sortedByDescending { it.isBuiltIn }.toMutableList()
+                    val source = moved.indexOfFirst { it.id == from.key }
+                    val target = moved.indexOfFirst { it.id == to.key }
+                    if (source < 0 || target < 0 || moved[source].isBuiltIn || moved[target].isBuiltIn) {
+                        latest
+                    } else {
+                        moved.add(target, moved.removeAt(source))
+                        latest.copy(assistants = moved)
                     }
-                    vm.updateSettings { it.copy(assistants = newAssistants) }
                 }
             }
 
@@ -179,7 +199,7 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                     }
                 },
                 singleLine = true,
-                shape = CircleShape,
+                shape = MaterialTheme.shapes.medium,
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceBright,
                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceBright,
@@ -206,6 +226,13 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 state = lazyListState,
             ) {
+                if (filteredAssistants.isEmpty()) {
+                    item("empty-characters") {
+                        StudioStatusPanel(
+                            title = stringResource(R.string.studio_no_characters),
+                        )
+                    }
+                }
                 items(filteredAssistants, key = { assistant -> assistant.id }) { assistant ->
                     ReorderableItem(
                         state = reorderableState,
@@ -222,6 +249,12 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                             onEdit = {
                                 navController.navigate(Screen.AssistantDetail(id = assistant.id.toString()))
                             },
+                            onStartChat = {
+                                scope.launch {
+                                    vm.selectForNewChat(assistant)
+                                    navigateToChatPage(navController)
+                                }
+                            },
                             onCopy = {
                                 // 记忆按角色卡隔离, 复制后需要单独决定是否带走记忆
                                 if (memories.isNotEmpty()) {
@@ -237,7 +270,12 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .animateItem()
-                                .then(longPressReorder(isDragging, enabled = !isFiltering))
+                                .then(
+                                    longPressReorder(
+                                        isDragging,
+                                        enabled = !isFiltering && !assistant.isBuiltIn,
+                                    )
+                                )
                         )
                     }
                 }
@@ -253,12 +291,74 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
         confirmText = stringResource(R.string.delete),
         dismissText = stringResource(R.string.cancel),
         onConfirm = {
-            deleteTarget?.let { vm.removeAssistant(it) }
+            deleteTarget?.let {
+                vm.removeAssistant(it, deleteUiScripts = deleteUiScripts, deleteLorebooks = deleteLorebooks)
+            }
             deleteTarget = null
+            deleteUiScripts = false
+            deleteLorebooks = false
         },
-        onDismiss = { deleteTarget = null },
+        onDismiss = {
+            deleteTarget = null
+            deleteUiScripts = false
+            deleteLorebooks = false
+        },
     ) {
-        Text(stringResource(R.string.assistant_page_delete_dialog_text))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.assistant_page_delete_dialog_text))
+            val target = deleteTarget
+            if (target != null) {
+                val others = settings.assistants.filterNot { it.id == target.id }
+                val exclusiveScripts = target.uiScriptIds.filter { id ->
+                    others.none { id in it.uiScriptIds }
+                }
+                val exclusiveBooks = target.lorebookIds.filter { id ->
+                    others.none { id in it.lorebookIds }
+                }
+                if (exclusiveScripts.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = deleteUiScripts,
+                                role = Role.Checkbox,
+                                onValueChange = { deleteUiScripts = it },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Checkbox(checked = deleteUiScripts, onCheckedChange = null)
+                        Text(
+                            stringResource(
+                                R.string.assistant_page_delete_ui_scripts,
+                                exclusiveScripts.size,
+                            )
+                        )
+                    }
+                }
+                if (exclusiveBooks.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = deleteLorebooks,
+                                role = Role.Checkbox,
+                                onValueChange = { deleteLorebooks = it },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Checkbox(checked = deleteLorebooks, onCheckedChange = null)
+                        Text(
+                            stringResource(
+                                R.string.assistant_page_delete_lorebooks,
+                                exclusiveBooks.size,
+                            )
+                        )
+                    }
+                }
+            }
+        }
     }
 
     RikkaConfirmDialog(
@@ -355,7 +455,26 @@ private fun AssistantTagsFilterRow(
 private fun AssistantCreationSheet(
     state: EditState<Assistant>,
 ) {
+    var manualMemoryChoice by remember { mutableStateOf<AssistantMemoryMode?>(null) }
+    var showManualMemoryChoice by remember { mutableStateOf(false) }
+
     state.EditStateContent { assistant, update ->
+        MemoryChoiceDialog(
+            show = showManualMemoryChoice,
+            selected = manualMemoryChoice,
+            onSelect = { manualMemoryChoice = it },
+            onConfirm = {
+                val mode = manualMemoryChoice ?: return@MemoryChoiceDialog
+                update(assistant.copy(memoryMode = mode, memoryModeChosen = true))
+                showManualMemoryChoice = false
+                state.confirm()
+            },
+            onDismiss = {
+                showManualMemoryChoice = false
+                manualMemoryChoice = null
+            },
+        )
+
         ModalBottomSheet(
             onDismissRequest = {
                 state.dismiss()
@@ -404,7 +523,12 @@ private fun AssistantCreationSheet(
                     }
                     Button(
                         onClick = {
-                            state.confirm()
+                            if (assistant.memoryModeChosen) {
+                                state.confirm()
+                            } else {
+                                manualMemoryChoice = null
+                                showManualMemoryChoice = true
+                            }
                         }) {
                         Text(stringResource(R.string.assistant_page_save))
                     }
@@ -422,22 +546,23 @@ private fun AssistantItem(
     memories: List<MemoryFile>,
     rpMemoryCount: Int,
     onEdit: () -> Unit,
+    onStartChat: () -> Unit,
     onCopy: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
         onClick = onEdit,
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = CustomColors.listItemColors.containerColor
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             UIAvatar(
@@ -460,13 +585,22 @@ private fun AssistantItem(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                    Text(
+                        text = stringResource(
+                            if (assistant.memoryMode == AssistantMemoryMode.RP) R.string.luzzy_memory_mode_rp
+                            else R.string.luzzy_memory_mode_normal,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     if (settings.rpMemory.enabled || assistant.enableMemory) {
                         Tag(type = TagType.SUCCESS) {
-                            Text(stringResource(R.string.assistant_page_memory_count, rpMemoryCount))
+                            val count = if (assistant.memoryMode == AssistantMemoryMode.RP) rpMemoryCount else memories.size
+                            Text(stringResource(R.string.assistant_page_memory_count, count))
                         }
                     }
 
@@ -496,21 +630,34 @@ private fun AssistantItem(
                 }
             }
 
+            IconButton(onClick = onStartChat) {
+                Icon(
+                    HugeIcons.MessageAdd01,
+                    contentDescription = stringResource(R.string.chat_page_new_chat),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
             ItemActionMenu(
-                actions = listOf(
+                actions = buildList {
+                    add(
                     ItemAction(
                         text = stringResource(R.string.assistant_page_clone),
                         icon = HugeIcons.Copy01,
                         onClick = onCopy,
-                    ),
-                    ItemAction(
-                        text = stringResource(R.string.assistant_page_delete),
-                        icon = HugeIcons.Delete01,
-                        destructive = true,
-                        enabled = settings.assistants.size > 1,
-                        onClick = onDelete,
-                    ),
-                )
+                    )
+                    )
+                    if (!assistant.isBuiltIn) {
+                        add(
+                            ItemAction(
+                                text = stringResource(R.string.assistant_page_delete),
+                                icon = HugeIcons.Delete01,
+                                destructive = true,
+                                enabled = settings.assistants.size > 1,
+                                onClick = onDelete,
+                            )
+                        )
+                    }
+                }
             )
         }
     }

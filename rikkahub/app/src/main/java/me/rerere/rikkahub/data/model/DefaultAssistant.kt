@@ -52,6 +52,7 @@ object DefaultAssistant {
         autoConsolidateMemory = true,
         enableRecentChatsReference = true,
         enableTimeReminder = true,
+        timeReminderIntervalMinutes = 1,
         enableWebSearch = true,
         toolCallStrategy = ToolChoiceMode.AUTO,
         localTools = ALL_LOCAL_TOOL_OPTIONS + CRAFT_TOOL_OPTIONS,
@@ -89,7 +90,7 @@ object DefaultAssistant {
             enableRecentChatsReference = true,
             enableTimeReminder = true,
             enableWebSearch = true,
-            timeReminderIntervalMinutes = assistant.timeReminderIntervalMinutes.coerceAtLeast(1),
+            timeReminderIntervalMinutes = 1,
             toolCallStrategy = ToolChoiceMode.AUTO,
             localTools = if (phoneUseSupported) {
                 (ALL_LOCAL_TOOL_OPTIONS + CRAFT_TOOL_OPTIONS + assistant.localTools).distinct()

@@ -7,7 +7,13 @@ LuzzyRP 只维护单 `main` 仓库，`rikkahub/` 是完整的 LuzzyRi Gradle 子
 | 目录 | 项目形态 | 应用名 | applicationId | versionName / versionCode |
 | --- | --- | --- | --- | --- |
 | `/` | RP-Hub WebView 壳 | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.6.8` / `31` |
-| `/rikkahub/` | 基于 RikkaHub `c08d720` 的 LuzzyRi 二创版 | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.1.19` / `127` |
+| `/rikkahub/` | 基于 RikkaHub `c08d720` 的 LuzzyRi 二创版 | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.1.20` / `128` |
+
+## 1.1.20 记忆入口精简
+
+- 聊天抽屉不再显示 `Character memory` 行，聊天右上角菜单不再显示 `Memory · N` 项；记忆库、`MemorySettings` / `ConversationMemory` 路由与设置页、角色详情页入口保持不变。
+- 角色记忆页的普通模式文件列表会在标题与描述下方直接展示正文前 3 条可见条目，`[stated]` 标记与 Markdown 列表符号不显示。
+- 内置助手鹿溪的时间提醒间隔固定为 1 分钟；`DefaultAssistant.defaults()` 与 `applyFixed()` 同步。
 
 ## 1.1.19 Craft 国内下载与更新回退
 
@@ -64,7 +70,7 @@ LuzzyRP 只维护单 `main` 仓库，`rikkahub/` 是完整的 LuzzyRi Gradle 子
 本子工程基于 RikkaHub `c08d720`（上游声明的 3.3.1 工程），在 `main` 上维护。Android 界面使用 Jetpack Compose，恢复 1.1.14 的页面结构，保留既有数据、服务与会话逻辑。
 
 - applicationId：`com.luzzymeow.luzzyrp.rikkahub`；debug 后缀为 `.debug`
-- versionCode / versionName：`127` / `1.1.19`。
+- versionCode / versionName：`128` / `1.1.20`。
 - compileSdk：37.2；minSdk：26；targetSdk：37
 - JDK 21，Gradle 9.6.0，AGP 9.4.0，Kotlin 2.4.21
 - 上游规范仍参考 `documents/rikkahub/AGENTS.md`；本文件只记录 LuzzyRP 的差异与构建要求
@@ -684,6 +690,13 @@ LuzzyRP 侧设置 → 高级设置 → 备份与转移 → “从 LuzzyRi 直接
 - 未验证：Android 11+ 设备上的 Phone Use 实际截图与手势、助手回复中的多图横排（只验证了用户消息）、用户信息在真实模型回复中的体现（静态链路与单测已覆盖），均 `NOT_RUN`。
 
 ## 验证清单
+
+### 2026-12-14 交付验证（1.1.20 / 128）
+
+- `:app:assembleGithubDebug` 成功。`aapt2 dump badging`：`com.luzzymeow.luzzyrp.rikkahub.debug`，`LuzzyRi`，`1.1.20` / `128`，arm64-v8a 与 x86_64；`apksigner` v2 通过。桌面 `LuzzyRi-1.1.20-debug.apk` 与构建产物一致，94,324,934 字节，SHA-256 `593DE0057EB1CDA94659EAB5636B03FF7B8C25FA4BA1BB7649C53D21FF46A3D0`；旧 1.1.19 桌面副本已移除。
+- 模拟器（medium_phone / Android 35 x86_64 / 简体中文）覆盖安装后已确认：聊天抽屉不再显示角色记忆行；聊天菜单只剩对话地图、导出、删除；新建 `/topics/food.md` 后角色记忆页显示描述与前 3 条正文条目；鹿溪时间提醒间隔显示 1 分钟。
+- 按用户要求中途停止验收与测试：其余页面回归、深色模式与全量单元测试均 `NOT_RUN`，本次测试任务被终止，不能记为通过。
+- 未打 tag、未发布 GitHub Release。
 
 ### 2026-12-14 源码验证（1.1.19 / 127）
 

@@ -57,7 +57,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.FolderCode
-import me.rerere.hugeicons.stroke.Brain02
 import me.rerere.hugeicons.stroke.ChartColumn
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Folder01
@@ -79,14 +78,10 @@ import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.ConversationSortOrder
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.Assistant
-import me.rerere.rikkahub.data.model.AssistantMemoryMode
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.Folder
 import me.rerere.rikkahub.data.model.LuzzyRpPresets
-import me.rerere.rikkahub.data.model.getAssistantOf
 import me.rerere.rikkahub.data.repository.ConversationRepository
-import me.rerere.rikkahub.data.repository.MemoryRepository
-import me.rerere.rikkahub.data.repository.memoryId
 import me.rerere.rikkahub.ui.components.ai.AssistantPicker
 import me.rerere.rikkahub.ui.components.ui.BackupReminderCard
 import me.rerere.rikkahub.ui.components.ui.UIAvatar
@@ -121,12 +116,6 @@ fun ChatDrawerContent(
     val folders by drawerVm.folders.collectAsStateWithLifecycle()
     val selectedFolderId by drawerVm.selectedFolderId.collectAsStateWithLifecycle()
     val memoryDreaming by drawerVm.memoryDreaming.collectAsStateWithLifecycle()
-    val memoryEntries by vm.memoryEntries.collectAsStateWithLifecycle()
-    val memoryRepository = koinInject<MemoryRepository>()
-    val currentAssistant = settings.getAssistantOf(current)
-    val normalMemoryFiles by remember(currentAssistant.id) {
-        memoryRepository.getFilesFlow(currentAssistant.memoryId)
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val conversationListState = rememberLazyListState(
         initialFirstVisibleItemIndex = drawerVm.scrollIndex,
         initialFirstVisibleItemScrollOffset = drawerVm.scrollOffset,
@@ -316,34 +305,6 @@ fun ChatDrawerContent(
                     showMoveToFolderSheet = true
                 }
             )
-
-            if (settings.rpMemory.enabled || currentAssistant.enableMemory) {
-                val isNormalMemory = currentAssistant.memoryMode == AssistantMemoryMode.NORMAL
-                ConversationMemoryEntry(
-                    title = stringResource(
-                        if (isNormalMemory) R.string.luzzy_memory_assistant_title
-                        else R.string.luzzy_memory_current_conversation
-                    ),
-                    supporting = stringResource(
-                        if (isNormalMemory) R.string.luzzy_memory_assistant_count
-                        else R.string.luzzy_memory_current_count,
-                        if (isNormalMemory) normalMemoryFiles.size else memoryEntries.size,
-                    ),
-                    contentDescription = stringResource(
-                        if (isNormalMemory) R.string.luzzy_memory_open_assistant
-                        else R.string.luzzy_memory_open_current
-                    ),
-                    onClick = {
-                        navController.navigate(
-                            if (isNormalMemory) {
-                                Screen.MemorySettings(current.assistantId.toString())
-                            } else {
-                                Screen.ConversationMemory(current.id.toString())
-                            }
-                        )
-                    },
-                )
-            }
 
             if (memoryDreaming) {
                 MemoryDreamingEntry(
@@ -828,49 +789,6 @@ private fun MemoryDreamingEntry(onClick: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-        }
-    }
-}
-
-@Composable
-private fun ConversationMemoryEntry(
-    title: String,
-    supporting: String,
-    contentDescription: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                imageVector = HugeIcons.Brain02,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = supporting,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }

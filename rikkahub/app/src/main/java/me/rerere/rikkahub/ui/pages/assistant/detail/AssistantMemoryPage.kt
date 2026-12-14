@@ -322,6 +322,17 @@ private fun NormalMemoryTab(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
+                                        val entries = remember(memory.content) {
+                                            memory.entryPreviews()
+                                        }
+                                        entries.fastForEach { entry ->
+                                            Text(
+                                                text = "· $entry",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                         Text(
                                             text = stringResource(
                                                 R.string.assistant_page_memory_updated_at,
@@ -450,6 +461,18 @@ private fun TimeReminderCard(
         }
     }
 }
+
+/** 普通记忆文件正文里的可见条目，最多取 [limit] 条 */
+private fun MemoryFile.entryPreviews(limit: Int = 3): List<String> =
+    displayBody.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") }
+        .map { it.replace(MEMORY_ENTRY_MARKER_REGEX, "").trim() }
+        .filter { it.isNotEmpty() }
+        .take(limit)
+        .toList()
+
+private val MEMORY_ENTRY_MARKER_REGEX = Regex("""^(?:[-*+]|\d+[.)])\s+""")
 
 /** 后台整理的状态和手动入口 */
 @Composable

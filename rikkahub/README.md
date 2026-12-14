@@ -27,7 +27,7 @@ Download the latest **`LuzzyRi-*-debug.apk`** from [GitHub Releases](https://git
 
 ## ✨ Highlights
 
-- **Studio UI (`1.1.19`, build `127`)**: The page-by-page Studio theme pass, the corner-overshoot crash fix, and domestic-network hardening for Craft: parked mirror removed, SHA-256 checked per mirror, update manifest mirrors with direct fallback, pinned Python checksums, and Ubuntu rootfs mirrors.
+- **Studio UI (`1.1.20`, build `128`)**: Memory entry cleanup — the chat drawer no longer shows the character-memory row and the chat overflow menu no longer shows a Memory item; normal-mode memory files surface their first three body entries on the character memory page; the built-in Lucxi assistant defaults to a 1-minute time-reminder interval. Earlier Studio theme and domestic Craft network hardening remain.
 - 💌 **Full Character Card Import**: Supports SillyTavern V2/V3 PNG, JSON, and **RisuAI CharX Embedded JPEG (`.jpeg` / `.charx`)**, automatically importing avatars, multi-portraits/assets, definitions, lorebooks, background embed scripts, regex rules, and trigger scripts with automatic per-character binding.
 - 🧩 **UI Scripts & Animated HTML Panels**: Dedicated UI Script manager (variable system & analysis model, background embed scripts with `{{bg::name}}` / `{{audio::name}}`, character-bound regex groups, and Lua/macro triggers) supporting animated HTML and interactive buttons in greetings and chat messages.
 - 🧠 **RP-Hub Turn-by-Turn & Vector Memory**: Per-conversation isolated summaries, secondary consolidation, enhanced embedding recall, clickable `[M#]` source citations, and compression forecasting.

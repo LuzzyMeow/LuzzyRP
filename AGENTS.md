@@ -14,7 +14,7 @@ LuzzyRP **永远只保持单 `main` 仓库**，不再创建或保留远程 `rp-h
 | 子工程 | 目录 | 应用名 | applicationId | versionName / versionCode |
 | --- | --- | --- | --- | --- |
 | RP-Hub | `/` | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.6.8` / `31` |
-| LuzzyRi | `/rikkahub/` | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.1.19` / `127` |
+| LuzzyRi | `/rikkahub/` | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.1.20` / `128` |
 
 两个应用都只发布 debug APK。不要执行 `assembleRelease`、`bundlePlayRelease` 或发布 AAB。
 

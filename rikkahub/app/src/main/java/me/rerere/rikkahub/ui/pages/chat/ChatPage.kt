@@ -75,7 +75,6 @@ import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.Brain02
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.LeftToRightListBullet
 import me.rerere.hugeicons.stroke.Menu03
@@ -540,12 +539,8 @@ private fun ChatPageContent(
                     drawerState = drawerState,
                     hazeState = hazeState,
                     showCapsuleBackground = listScrolledUnderTopBar,
-                    memoryCount = memoryEntries.size,
                     onNewChat = {
                         navigateToChatPage(navController)
-                    },
-                    onOpenMemory = {
-                        navController.navigate(Screen.ConversationMemory(conversation.id.toString()))
                     },
                     onShowOverview = {
                         selectionState.selecting = false
@@ -860,9 +855,7 @@ private fun TopBar(
     bigScreen: Boolean,
     hazeState: HazeState,
     showCapsuleBackground: Boolean,
-    memoryCount: Int,
     onNewChat: () -> Unit,
-    onOpenMemory: () -> Unit,
     onShowOverview: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
@@ -943,11 +936,9 @@ private fun TopBar(
                 }
                 ChatPageMenu(
                     enabled = conversation.messageNodes.isNotEmpty(),
-                    memoryCount = memoryCount,
                     onShowOverview = onShowOverview,
                     onExport = onExport,
                     onDelete = onDelete,
-                    onOpenMemory = onOpenMemory,
                 )
             }
         },
@@ -994,11 +985,9 @@ private fun TopBar(
 @Composable
 private fun ChatPageMenu(
     enabled: Boolean,
-    memoryCount: Int,
     onShowOverview: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
-    onOpenMemory: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -1038,28 +1027,20 @@ private fun ChatPageMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
-            DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 0, count = 3)) {
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 0, count = 2)) {
                 MenuItem(
                     text = stringResource(R.string.chat_page_conversation_map),
                     icon = HugeIcons.LeftToRightListBullet,
                     index = 0,
-                    count = 3,
+                    count = 2,
                     onClick = onShowOverview,
                 )
                 MenuItem(
                     text = stringResource(R.string.export_title),
                     icon = HugeIcons.Share04,
                     index = 1,
-                    count = 3,
+                    count = 2,
                     onClick = onExport,
-                )
-                MenuItem(
-                    text = stringResource(R.string.luzzy_memory_menu_count, memoryCount),
-                    icon = HugeIcons.Brain02,
-                    index = 2,
-                    count = 3,
-                    enabledOverride = true,
-                    onClick = onOpenMemory,
                 )
             }
             Spacer(Modifier.height(MenuDefaults.GroupSpacing))

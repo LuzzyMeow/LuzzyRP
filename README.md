@@ -20,7 +20,7 @@
 | :-- | :-- | :-- |
 | 是什么 | [RP-Hub](https://github.com/STA1N156/RP-Hub) 网页前端的 Android 封装 | 在 [RikkaHub](https://github.com/rikkahub/rikkahub) 上改出来的原生应用 |
 | 界面 | RP-Hub 原样，WebView 渲染 | Jetpack Compose |
-| 当前源码版本 | `2.0.6.8` | `1.1.18` |
+| 当前源码版本 | `2.0.6.8` | `1.1.20` |
 | 包名 | `com.luzzymeow.luzzyrp` | `com.luzzymeow.luzzyrp.rikkahub` |
 | 源码 | 仓库根目录 | [`rikkahub/`](rikkahub) |
 
@@ -42,7 +42,7 @@ RP-Hub 2.0.6 的前端整份打包进 APK，界面和逻辑都由它负责。Kot
 
 ## LuzzyRi
 
-LuzzyRi 1.1.19（127）修复 Craft 与工作区在线资源的国内可用性：工具/Python 下载移除已跳转到停靠页的 `gh-proxy.net`，并对每个镜像做 SHA-256 校验后才接受；更新清单改为四个国内镜像优先、GitHub 直连兜底；Python 运行时固定官方校验值；Ubuntu Rootfs 增加清华、中科大、阿里云、南大镜像回退。1.1.18 的逐页 Studio 主题与负圆角崩溃修复保持不变。
+LuzzyRi 1.1.20（128）精简记忆入口：移除聊天抽屉的 Character memory 行和右上角菜单的 Memory 项；普通模式记忆文件在角色记忆页直接展示正文条目；鹿溪的时间提醒间隔默认改为 1 分钟。1.1.19 的 Craft 国内下载/更新回退与更早的 Studio 主题保持不变。
 
 - 导入酒馆 PNG / JSON 角色卡，卡里的世界书一起导入，插入顺序和常驻开关都保留，只绑定这张卡
 - 消息里的 `div` / HTML 面板直接渲染，`<img="表情名">` 会换成卡内对应的图片

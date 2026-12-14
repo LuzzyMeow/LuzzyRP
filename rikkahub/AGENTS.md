@@ -125,9 +125,10 @@ RP-Hub 分支对应桌面产物为 `C:\Users\Administrator\Desktop\LuzzyRP-<vers
 
 ## 设备验证
 
-- 只使用用户明确授权的手机 ADB；当前授权设备为小米 `25098PN5AC`（序列号 `df97f3c4`）与 vivo `V2020A`（序列号 `91b140f4`，Android 10 / SDK 29，1080×2400 @480dpi）。执行前先用 `adb devices -l` 确认目标设备状态为 `device`。
+- 视觉与运行时验收统一使用本机 Android 模拟器 `medium_phone`（Android 35 x86_64，1080×2400 @420dpi，ADB 序列 `emulator-5554`）。模拟器入口为 `D:\.Luzzy\Tool\Android\Sdk\emulator\emulator.exe`，硬件加速为 AEHD v2.2；执行前先用 `adb devices -l` 确认状态为 `device`。
+- 不再使用手机 ADB 作为默认验收设备；确需真机时必须再次取得用户明确授权。
 - 禁止对 Pico/VR 设备执行任何 ADB 命令（安装、卸载、截图、输入、日志、shell 等），包括当前在线的 `PA921BMGL3190210G`。即使 VR 设备显示为 `device`，也不要使用。
-- 没有已授权手机连接时，设备验证一律标记 `NOT_RUN`；不得改用 VR 设备替代，也不得把“编译通过”写成“设备已验证”。
+- 模拟器未启动或不可用时，设备验证一律标记 `NOT_RUN`；不得改用 VR 设备替代，也不得把“编译通过”写成“设备已验证”。
 - 覆盖安装使用 `adb install -r`，默认保留应用数据；安装前如需动数据，先确认已有备份。
 
 ## LuzzyRP 定制点
@@ -689,7 +690,10 @@ LuzzyRP 侧设置 → 高级设置 → 备份与转移 → “从 LuzzyRi 直接
 - Craft 国内链路：移除 `gh-proxy.net`；下载器逐个镜像校验 SHA-256 后才接受；更新清单四个国内镜像优先、GitHub 直连兜底；Python 3.12.9 固定 aarch64/x86_64 官方校验值；Ubuntu Rootfs 增加清华、中科大、阿里云、南大镜像回退。
 - `:app:testGithubDebugUnitTest` 通过：835 项，834 通过，0 失败，1 项 `DeepSeekImporterTest` 缺外部真实归档而跳过。新增 `CraftDownloaderTest` 校验失败回退与镜像清单、`CraftUpdateCheckerTest`、`RootfsMirrorUrlsTest` 均通过。
 - `:workspace:testDebugUnitTest` 全量 64 项中 28 项 `SshWorkspaceBackendTest` / `SshJumpHostTest` 失败，失败点为 SSH 测试环境，未见与本次 Rootfs/Craft 改动相关；`RootfsMirrorUrlsTest` 2 项通过。
-- 按用户要求本次只推送源码到 `main`，未重建 APK、未打 tag、未发布 GitHub Release；桌面仍保留 1.1.18 交付包。
+- `:app:assembleGithubDebug` 成功。`aapt2 dump badging`：`com.luzzymeow.luzzyrp.rikkahub.debug`，`LuzzyRi`，`1.1.19` / `127`，arm64-v8a 与 x86_64；`apksigner` v2 通过。桌面 `LuzzyRi-1.1.19-debug.apk` 与构建产物一致，94,328,982 字节，SHA-256 `D1ABA43657F1DCAB3AB6381FF927B2343FB83094728F79420927BFB79808A372`；旧 `LuzzyRi-1.1.18-debug.apk` 桌面副本已移除。
+- 模拟器验收（AEHD v2.2 + `medium_phone` Android 35 x86_64，1080×2400 @420dpi）：覆盖安装 1.1.19 后检查聊天首页、角色列表、角色详情、角色工具目录、工作区列表/详情/文件页、历史空态、抽屉、设置首页/偏好/主题/主题选择、深色模式、统计页、Craft 设置页、角色记忆页与媒体创建空态；浅色与深色均使用统一语义表面，未出现 `Corner size` 崩溃、`FATAL EXCEPTION` 或进程退出。
+- x86_64 模拟器上七款 Craft 工具显示“架构不支持”，Python 可下载，这是 arm64-only 资产导致的预期状态；聊天消息气泡与文件预览因未配置模型/无文件，`NOT_RUN`。
+- 未打 tag、未发布 GitHub Release。
 
 ### 2026-12-14 交付验证（1.1.18 / 126）
 

@@ -99,7 +99,8 @@ rikkahub/app/build/outputs/apk/github/debug/app-github-universal-debug.apk
 
 ## 设备验证
 
-- 只使用用户明确授权的手机 ADB；当前授权设备为小米 `25098PN5AC`（序列号 `df97f3c4`）与 vivo `V2020A`（序列号 `91b140f4`，Android 10 / SDK 29，1080×2400 @480dpi）。
+- 视觉与运行时验收统一使用本机 Android 模拟器 `medium_phone`（Android 35 x86_64，1080×2400 @420dpi，ADB 序列 `emulator-5554`）。模拟器入口为 `D:\.Luzzy\Tool\Android\Sdk\emulator\emulator.exe`，硬件加速为 AEHD v2.2；执行前先用 `adb devices -l` 确认状态为 `device`。
+- 不再使用手机 ADB 作为默认验收设备；确需真机时必须再次取得用户明确授权。
 - 禁止对 Pico/VR 设备执行任何 ADB 命令，包括当前在线的 `PA921BMGL3190210G`。
-- 覆盖安装使用 `adb install -r`，默认保留应用数据；没有已授权手机时设备验证标记 `NOT_RUN`。
-- “编译通过”不等于“设备已验证”；未执行的真机交互必须如实标记 `NOT_RUN`。
+- 覆盖安装使用 `adb install -r`，默认保留应用数据；模拟器未启动或不可用时设备验证标记 `NOT_RUN`。
+- “编译通过”不等于“设备已验证”；未执行的界面与交互必须如实标记 `NOT_RUN`。

@@ -191,6 +191,20 @@ class LocalModelDownloadManagerTest {
     }
 
     @Test
+    fun downloadsFileInRepositorySubdirectory() = runBlocking {
+        val payload = "nested local model".toByteArray()
+        val target = entry("nested", payload).copy(fileName = "MTP/nested.gguf")
+        val manager = managerWith { url -> response(url, 200, payload) }
+
+        val result = manager.download(target)
+
+        assertTrue(result.isSuccess)
+        assertTrue(manager.isInstalled(target))
+        assertEquals(payload.toList(), manager.fileOf(target).readBytes().toList())
+        assertTrue(manager.fileOf(target).parentFile?.isDirectory == true)
+    }
+
+    @Test
     fun shaMismatchFailsWithoutLeavingFiles() = runBlocking {
         val payload = "tampered".toByteArray()
         val target = entry("badsha", payload, sha = "0".repeat(64))

@@ -56,7 +56,11 @@ class LocalModelDownloadManager(
         val downloadedBytes: Long = 0L,
         val totalBytes: Long = 0L,
         val error: String? = null,
+        val phase: Phase = Phase.IDLE,
+        val supportsResume: Boolean = false,
     )
+
+    enum class Phase { IDLE, DOWNLOADING, PAUSED, VERIFYING, INSTALLED, FAILED }
 
     /** 本地磁盘空间不满足要求；与“源失败”区分开，命中后不再回退下一个源。 */
     class LocalSpaceException(message: String) : IllegalStateException(message)
@@ -69,6 +73,7 @@ class LocalModelDownloadManager(
 
     private val activeCalls = ConcurrentHashMap<String, Call>()
     private val entryLocks = ConcurrentHashMap<String, Mutex>()
+    private val pausedEntries = ConcurrentHashMap.newKeySet<String>()
 
     fun dirOf(entry: LocalModelEntry): File = File(rootDir, "local_models/${entry.id}")
     fun fileOf(entry: LocalModelEntry): File = File(dirOf(entry), entry.fileName)
@@ -110,11 +115,22 @@ class LocalModelDownloadManager(
     }
 
     fun delete(entry: LocalModelEntry): Boolean {
+        pausedEntries.remove(entry.id)
         activeCalls.remove(entry.id)?.cancel()
         val ok = fileOf(entry).delete()
         dirOf(entry).listFiles()?.forEach { it.delete() }
         _states.update { it - entry.id }
         return ok
+    }
+
+    /** Stops the active request while preserving its partial file for a later [download]. */
+    fun pause(entry: LocalModelEntry): Boolean {
+        val part = File(dirOf(entry), "${entry.fileName}.part")
+        if (activeCalls[entry.id] == null && !part.isFile) return false
+        pausedEntries.add(entry.id)
+        activeCalls[entry.id]?.cancel()
+        _states.update { it + (entry.id to DownloadState(downloadedBytes = part.length(), totalBytes = entry.byteSize, phase = Phase.PAUSED, supportsResume = part.length() > 0L)) }
+        return true
     }
 
     // onCancelling 重载目前仍是 kotlinx.coroutines 的内部 API（1.11.0），这里是它唯一需要的用法：
@@ -137,6 +153,10 @@ class LocalModelDownloadManager(
                 runInterruptible { downloadBlocking(entry, job) }
             }
             return Result.success(Unit)
+        } catch (paused: PausedDownloadException) {
+            val part = File(dirOf(entry), "${entry.fileName}.part")
+            _states.update { it + (entry.id to DownloadState(downloadedBytes = part.length(), totalBytes = entry.byteSize, phase = Phase.PAUSED, supportsResume = part.length() > 0L)) }
+            return Result.success(Unit)
         } catch (cancel: CancellationException) {
             activeCalls.remove(entry.id)?.cancel()
             cleanupPart(entry)
@@ -149,6 +169,7 @@ class LocalModelDownloadManager(
                 it + (entry.id to DownloadState(
                     downloading = false,
                     error = error.message ?: error::class.java.simpleName,
+                    phase = Phase.FAILED,
                 ))
             }
             return Result.failure(error)
@@ -159,10 +180,12 @@ class LocalModelDownloadManager(
     }
 
     private fun downloadBlocking(entry: LocalModelEntry, job: Job?) {
+        pausedEntries.remove(entry.id)
         require(entry.verified) { "Unverified local model: ${entry.id}" }
         if (isInstalled(entry)) return
         val dir = dirOf(entry).apply { mkdirs() }
-        val part = File(dir, "${entry.fileName}.part")
+        // GGUF 仓库可能把文件放在子目录（如 MTP/xxx.gguf），.part 与目标文件都需要父目录。
+        val part = File(dir, "${entry.fileName}.part").apply { parentFile?.mkdirs() }
         val urls = listOfNotNull(entry.hfMirrorUrl(), entry.huggingFaceUrl(), entry.modelScopeUrl())
         require(urls.isNotEmpty()) { "No verified source for local model: ${entry.id}" }
         // 空间检查在源循环之外：空间不够时不应逐个源重试，也不该被“源失败”覆盖。
@@ -170,7 +193,6 @@ class LocalModelDownloadManager(
         var lastError: Throwable? = null
         for (url in urls) {
             try {
-                part.delete()
                 downloadFrom(entry, url, part, job)
                 return
             } catch (space: LocalSpaceException) {
@@ -180,6 +202,7 @@ class LocalModelDownloadManager(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {
+                if (pausedEntries.contains(entry.id)) throw PausedDownloadException()
                 lastError = error
                 part.delete()
                 // 取消失败（例如线程被中断）时不再回退下一个源，直接交给外层按取消处理。
@@ -189,9 +212,12 @@ class LocalModelDownloadManager(
         throw lastError ?: IllegalStateException("Download failed")
     }
 
-    private fun downloadFrom(entry: LocalModelEntry, url: String, part: File, job: Job?) {
-        _states.update { it + (entry.id to DownloadState(downloading = true, totalBytes = entry.byteSize)) }
-        val request = Request.Builder().url(url).header("User-Agent", "LuzzyRi").build()
+    private fun downloadFrom(entry: LocalModelEntry, url: String, part: File, job: Job?, retryAfterRangeRejection: Boolean = true) {
+        val offset = part.takeIf { it.isFile }?.length()?.takeIf { it > 0L } ?: 0L
+        _states.update { it + (entry.id to DownloadState(downloading = true, downloadedBytes = offset, totalBytes = entry.byteSize, phase = Phase.DOWNLOADING, supportsResume = offset > 0L)) }
+        val requestBuilder = Request.Builder().url(url).header("User-Agent", "LuzzyRi")
+        if (offset > 0L) requestBuilder.header("Range", "bytes=$offset-")
+        val request = requestBuilder.build()
         val call = client.newCall(request)
         activeCalls[entry.id] = call
         try {
@@ -200,12 +226,37 @@ class LocalModelDownloadManager(
             onCallRegistered(call)
             job?.ensureActive()
             call.execute().use { response ->
-                if (!response.isSuccessful) error("HTTP ${response.code}")
+                if (response.code == 416) {
+                    if (part.length() == entry.byteSize) {
+                        val actualSha = try {
+                            sha256(part)
+                        } catch (io: IOException) {
+                            throw LocalStorageException("Cannot read ${part.name}: ${io.message}", io)
+                        }
+                        if (actualSha.equals(entry.sha256, ignoreCase = true)) {
+                            promote(entry, part, actualSha)
+                            _states.update { it + (entry.id to DownloadState(downloadedBytes = entry.byteSize, totalBytes = entry.byteSize, phase = Phase.INSTALLED)) }
+                            return
+                        }
+                    }
+                    part.delete()
+                    if (retryAfterRangeRejection) {
+                        downloadFrom(entry, url, part, job, retryAfterRangeRejection = false)
+                        return
+                    }
+                    throw IllegalStateException("HTTP 416")
+                }
+                if (response.code != 200 && response.code != 206) error("HTTP ${response.code}")
+                val append = offset > 0L && response.code == 206
+                if (offset > 0L && response.code == 200) part.delete()
                 val digest = MessageDigest.getInstance("SHA-256")
-                var total = 0L
+                var total = if (append) offset else 0L
+                if (append) updateDigestFromPart(part, digest)
                 var reported = 0L
                 var sinceSpaceCheck = 0L
-                val out = openStream(part)
+                val out = try { if (append) FileOutputStream(part, true) else openStream(part) } catch (io: IOException) {
+                    throw LocalStorageException("Cannot open ${part.name}: ${io.message}", io)
+                }
                 try {
                     response.body.byteStream().use { input ->
                         val buf = ByteArray(BUFFER_BYTES)
@@ -240,6 +291,7 @@ class LocalModelDownloadManager(
                 }
                 closeStream(out, part)
                 job?.ensureActive()
+                _states.update { it + (entry.id to DownloadState(downloadedBytes = total, totalBytes = entry.byteSize, phase = Phase.VERIFYING, supportsResume = false)) }
                 val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
                 if (!actualSha.equals(entry.sha256, ignoreCase = true)) error("SHA-256 mismatch: $actualSha")
                 if (total != entry.byteSize) error("Size mismatch: $total != ${entry.byteSize}")
@@ -249,6 +301,7 @@ class LocalModelDownloadManager(
                         downloading = false,
                         downloadedBytes = total,
                         totalBytes = entry.byteSize,
+                        phase = Phase.INSTALLED,
                     ))
                 }
             }
@@ -286,6 +339,7 @@ class LocalModelDownloadManager(
     /** 把 .part 晋升为正式文件并写入校验指纹；任何本地失败都不触发源回退。 */
     private fun promote(entry: LocalModelEntry, part: File, actualSha: String) {
         val target = fileOf(entry)
+        target.parentFile?.mkdirs()
         try {
             if (target.exists()) target.delete()
             if (!part.renameTo(target)) {
@@ -308,6 +362,32 @@ class LocalModelDownloadManager(
     private fun cleanupPart(entry: LocalModelEntry) {
         File(dirOf(entry), "${entry.fileName}.part").delete()
     }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(BUFFER_BYTES)
+            while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun updateDigestFromPart(part: File, digest: MessageDigest) {
+        try {
+            part.inputStream().use { input ->
+                val buffer = ByteArray(BUFFER_BYTES)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+        } catch (io: IOException) {
+            throw LocalStorageException("Cannot read ${part.name}: ${io.message}", io)
+        }
+    }
+
+    private class PausedDownloadException : CancellationException("Download paused")
 
     /**
      * 空间不足（含无法得知可用空间的 0）都以 [LocalSpaceException] 结束，不开始写入；

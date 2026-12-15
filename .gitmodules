@@ -1,3 +1,0 @@
-[submodule "llama.cpp"]
-	path = rikkahub/ai/src/main/cpp/third_party/llama.cpp
-	url = https://gitcode.com/gh_mirrors/ll/llama.cpp

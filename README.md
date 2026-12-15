@@ -96,3 +96,7 @@ LuzzyRi 需要 `rikkahub/app/google-services.json` 才能构建。仓库不带�
 - `rikkahub/` 基于 RikkaHub，按 [AGPL-3.0](rikkahub/LICENSE) 授权
 
 转载或修改请保留原作者署名和许可证，并写明改了什么。
+
+---
+
+> **LuzzyRi 已独立为单独仓库**：LuzzyRi（Android 应用，原 `rikkahub/`）现位于 https://github.com/LuzzyMeow/LuzzyRi 。本仓库保留 LuzzyRP 产品与历史。

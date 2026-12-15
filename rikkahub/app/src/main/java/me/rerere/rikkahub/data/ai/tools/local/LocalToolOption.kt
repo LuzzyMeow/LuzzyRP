@@ -76,6 +76,10 @@ sealed class LocalToolOption {
     data object RpRandom : LocalToolOption()
 
     @Serializable
+    @SerialName("bilibili_video")
+    data object BilibiliVideo : LocalToolOption()
+
+    @Serializable
     @SerialName("craft_gridcraft")
     data object CraftGridCraft : LocalToolOption()
 

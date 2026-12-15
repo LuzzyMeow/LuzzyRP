@@ -126,10 +126,7 @@ class DefaultAssistantInitializer(
             copyAsset(DefaultAssistant.BACKGROUND_ASSET, File(dir, "background.jpg"))
             marker.writeText(stamp)
         }
-        DefaultAssistant.systemPrompt = context.assets
-            .open(DefaultAssistant.SYSTEM_PROMPT_ASSET)
-            .bufferedReader()
-            .use { it.readText() }
+        DefaultAssistant.systemPrompt = ""
         DefaultAssistant.avatarUrl = Uri.fromFile(File(dir, "avatar.jpg")).toString()
         DefaultAssistant.backgroundUrl = Uri.fromFile(File(dir, "background.jpg")).toString()
         DefaultAssistant.assetsReady = true

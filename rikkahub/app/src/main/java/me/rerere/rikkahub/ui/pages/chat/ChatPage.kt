@@ -114,8 +114,8 @@ import me.rerere.rikkahub.utils.navigateToChatPage
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import me.rerere.rikkahub.data.ai.compaction.CompactionProfiles
-import me.rerere.rikkahub.data.ai.rtk.RtkStatsStore
-import kotlin.math.roundToInt
+import me.rerere.rikkahub.data.ai.tools.AgentWorkState
+import me.rerere.rikkahub.data.ai.tools.AgentWorkStore
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
@@ -460,6 +460,11 @@ private fun ChatPageContent(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val hazeState = rememberHazeState()
     var showFilesSheet by remember { mutableStateOf(false) }
+    val agentWorkStore: AgentWorkStore = koinInject()
+    val agentWork by remember(conversation.id) {
+        agentWorkStore.observe(conversation.id.toString())
+    }.collectAsStateWithLifecycle(initialValue = AgentWorkState())
+    var showAgentWorkSheet by rememberSaveable(conversation.id) { mutableStateOf(false) }
     val attachmentPickerActions = rememberChatAttachmentPickerActions(
         inputState = inputState,
         setting = setting,
@@ -560,13 +565,6 @@ private fun ChatPageContent(
                 )
             },
             bottomBar = {
-                val rtkStatsStore: RtkStatsStore = koinInject()
-                val rtkStats by rtkStatsStore.stats.collectAsStateWithLifecycle()
-                val conversationSavedTokens = if (CompactionProfiles.weaveEnabled(assistant.memoryMode)) {
-                    rtkStats.byConversation[conversation.id.toString()]?.savedTokens ?: 0.0
-                } else {
-                    0.0
-                }
                 val messageQueue by vm.messageQueue.collectAsStateWithLifecycle()
                 val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
                 val backgroundTasks by vm.backgroundTasks.collectAsStateWithLifecycle()
@@ -578,8 +576,12 @@ private fun ChatPageContent(
                         onDismiss = { showBackgroundTasks = false },
                     )
                 }
-                ChatInput(
-                    compressionSavedTokens = conversationSavedTokens.roundToInt(),
+                Column {
+                    AgentWorkSummaryBar(
+                        state = agentWork,
+                        onClick = { showAgentWorkSheet = true },
+                    )
+                    ChatInput(
                     onStartVoiceMode = onStartVoiceMode,
                     voiceState = voiceState,
                     onStopVoiceMode = vm.voiceSession::stop,
@@ -634,6 +636,7 @@ private fun ChatPageContent(
                         showFilesSheet = true
                     },
                 )
+                }
             },
             containerColor = Color.Transparent,
         ) { innerPadding ->
@@ -765,6 +768,13 @@ private fun ChatPageContent(
                 attachmentPickerActions = attachmentPickerActions,
                 onStartVoiceMode = onStartVoiceMode,
                 onDismiss = { showFilesSheet = false },
+            )
+        }
+
+        if (showAgentWorkSheet) {
+            AgentWorkSheet(
+                state = agentWork,
+                onDismiss = { showAgentWorkSheet = false },
             )
         }
 

@@ -180,10 +180,6 @@
       </intent-filter>
     </provider>
     <provider
-      android:name=".data.sync.exporter.LuzzyRiSnapshotProvider"
-      android:authorities="${applicationId}.migration"
-      android:exported="true" />
-    <provider
       android:name="androidx.startup.InitializationProvider"
       android:authorities="${applicationId}.androidx-startup"
       android:exported="false"

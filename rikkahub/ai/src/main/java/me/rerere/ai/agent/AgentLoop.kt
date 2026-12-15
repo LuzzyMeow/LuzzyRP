@@ -101,7 +101,12 @@ internal class AgentLoop(
         } else {
             generate(step.messages, params, base)
         }
-        update(hooks.finishStep(generated, newPartsFrom = base.parts.size).copy(finishedAt = now()))
+        val newPartsFrom = base.parts.size
+        if (!generated.hasVisibleOrToolContent(newPartsFrom)) {
+            // 成功 HTTP 却没有任何文本/思考/工具调用（例如只收到 Finish 的空流）不能静默当完成
+            throw IllegalStateException("Empty model response: no visible content or tool call in this step")
+        }
+        update(hooks.finishStep(generated, newPartsFrom = newPartsFrom).copy(finishedAt = now()))
     }
 
     // 续写普通回复时最后一个 part 不是执行完的工具或通知，这时追加会把续写变成新的一轮
@@ -133,7 +138,10 @@ internal class AgentLoop(
                     try {
                         val mark = firstChunk ?: TimeSource.Monotonic.markNow().also { firstChunk = it }
                         attempt = handler.handle(listOf(attempt), chunk).single()
-                        preview(attempt.withStepStats(base, mark.elapsedNow()), newPartsFrom = base.parts.size)
+                        // 空响应的 Finish 不能先把空助手消息预览给会话（否则报错后仍留下空气泡）
+                        if (attempt.hasVisibleOrToolContent(base.parts.size)) {
+                            preview(attempt.withStepStats(base, mark.elapsedNow()), newPartsFrom = base.parts.size)
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
@@ -168,7 +176,9 @@ internal class AgentLoop(
             modelId = params.model.id,
             usage = result.usage,
         ).finishReasoning().withStepStats(base, requestTime)
-        preview(generated, newPartsFrom = base.parts.size)
+        if (generated.hasVisibleOrToolContent(base.parts.size)) {
+            preview(generated, newPartsFrom = base.parts.size)
+        }
         return generated
     }
 
@@ -239,6 +249,21 @@ internal class AgentLoop(
 
 private fun UIMessagePart?.isModelsTurn() =
     (this is UIMessagePart.Tool && isExecuted) || this is UIMessagePart.Notice
+
+private fun UIMessage.hasVisibleOrToolContent(fromIndex: Int): Boolean {
+    val newParts = parts.drop(fromIndex)
+    val visible = newParts.any { part ->
+        when (part) {
+            is UIMessagePart.Text -> part.text.isNotBlank()
+            is UIMessagePart.Reasoning -> part.reasoning.isNotBlank()
+            is UIMessagePart.Image, is UIMessagePart.Video, is UIMessagePart.Audio, is UIMessagePart.Document -> true
+            else -> false
+        }
+    }
+    return visible ||
+        newParts.any { it is UIMessagePart.Tool } ||
+        newParts.any { it is UIMessagePart.ServerTool && it.isFinished }
+}
 
 private fun errorOutput(error: String): List<UIMessagePart> =
     listOf(UIMessagePart.Text(buildJsonObject { put("error", error) }.toString()))

@@ -50,8 +50,8 @@ internal fun availableCraftAppIds(
         .distinct()
 }
 
-// 搜索结果的体积由用户设置的结果数决定，且结果列表 UI 与引用跳转都依赖完整的 JSON 结构，不参与截断
-private val TOOLS_WITHOUT_OUTPUT_TRUNCATION = setOf("search_web")
+// 搜索和 B站结果的列表 UI、引用与 JSON 消费都依赖完整结构，不参与文本截断
+private val TOOLS_WITHOUT_OUTPUT_TRUNCATION = setOf("search_web", "bilibili_video")
 
 internal fun shouldUseExternalWebSearch(assistant: Assistant, model: Model): Boolean {
     return assistant.enableWebSearch && BuiltInTools.Search !in model.tools
@@ -74,6 +74,7 @@ class ChatToolFactory(
     private val craftStore: CraftStore,
     private val craftRunner: CraftRunner,
     private val craftCatalog: CraftCatalog,
+    private val agentWorkStore: AgentWorkStore,
 ) {
     private val rtkSpillDir = File(context.filesDir, FileFolders.TOOL_OUTPUTS).apply { mkdirs() }
     private val compactionArchive = CompactionArchive(File(context.filesDir, "compaction"))
@@ -89,6 +90,7 @@ class ChatToolFactory(
             createWorkspaceToolsIfReady(assistant.workspaceId?.toString(), workspaceCwd, conversationId)
         val weaveEnabled = CompactionProfiles.weaveEnabled(assistant.memoryMode)
         val tools = buildList {
+            addAll(createAgentWorkTools(agentWorkStore, conversationId.toString()))
             add(createShowImageTool(workspaceRepository, assistant.workspaceId?.toString()))
             add(createPresentFileTool(workspaceRepository, assistant.workspaceId?.toString()))
             if (shouldUseExternalWebSearch(assistant, model)) {

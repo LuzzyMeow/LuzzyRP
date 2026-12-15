@@ -68,6 +68,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.ui.toast.ToastType
 import kotlin.uuid.Uuid
 import me.rerere.ai.provider.ProviderSetting
+import me.rerere.ai.provider.ProviderManager
+import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.refreshLocalProviderModels
+import org.koin.compose.koinInject
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.ArrowRight01
@@ -104,6 +108,11 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @Composable
 fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
+    val settingsStore = koinInject<SettingsStore>()
+    val providerManager = koinInject<ProviderManager>()
+    LaunchedEffect(settingsStore, providerManager) {
+        settingsStore.refreshLocalProviderModels(providerManager)
+    }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val navController = LocalNavController.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()

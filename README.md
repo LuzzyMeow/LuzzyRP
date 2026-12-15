@@ -20,7 +20,7 @@
 | :-- | :-- | :-- |
 | 是什么 | [RP-Hub](https://github.com/STA1N156/RP-Hub) 网页前端的 Android 封装 | 在 [RikkaHub](https://github.com/rikkahub/rikkahub) 上改出来的原生应用 |
 | 界面 | RP-Hub 原样，WebView 渲染 | Jetpack Compose |
-| 当前源码版本 | `2.0.6.8` | `1.1.20` |
+| 当前源码版本 | `2.0.6.8` | `1.1.28` |
 | 包名 | `com.luzzymeow.luzzyrp` | `com.luzzymeow.luzzyrp.rikkahub` |
 | 源码 | 仓库根目录 | [`rikkahub/`](rikkahub) |
 
@@ -34,15 +34,14 @@ RP-Hub 2.0.6 的前端整份打包进 APK，界面和逻辑都由它负责。Kot
 
 - 角色卡（JSON / PNG）和全部分支的聊天记录可以导出到 `Download/LuzzyRP/`
 - Anysearch 联网搜索，不填 Key 也能用
-- 能直接读取 LuzzyRi 的角色、世界书、聊天和记忆
-- 和 LuzzyRi 互相同步模型供应商；LuzzyRi 没装时照常使用
+- LuzzyRi 数据与供应商完全独立，不再自动读取或互相同步
 - 默认字体换成阿里巴巴普惠体 3.0
 
 前端的 Vue、Tailwind 和部分字体仍从 CDN 加载，所以打开应用时要有网络。
 
 ## LuzzyRi
 
-LuzzyRi 1.1.20（128）精简记忆入口：移除聊天抽屉的 Character memory 行和右上角菜单的 Memory 项；普通模式记忆文件在角色记忆页直接展示正文条目；鹿溪的时间提醒间隔默认改为 1 分钟。1.1.19 的 Craft 国内下载/更新回退与更早的 Studio 主题保持不变。
+LuzzyRi 1.1.28（136）：RTK 工具输出压缩与记忆召回改为后台静默执行，不再显示压缩状态、节省统计、原始输出入口或召回审计节点；STA1N、SSLL、DeepSeek 三个内置聚合站只保留一套多 Key 编辑器，已保存的单 Key 可导入多 Key 列表。`bilibili_video` 现在会先尝试 WBI 播放器接口，再回退普通播放器接口，明确区分无字幕、需要登录和读取失败，可返回人工或 AI 字幕轨道、语言、文本，并导出 SRT/VTT 附件；内置 B 站登录页检测到登录成功后自动保存 Cookie 并返回。工具只发送只读请求，Cookie 不进入工具输出或日志。1.1.27 的独立启动开屏与圆形扩散交接、1.1.22 的多协议多密钥供应商、目标/计划/待办面板、数据独立与 Craft 安装信息保持不变。
 
 - 导入酒馆 PNG / JSON 角色卡，卡里的世界书一起导入，插入顺序和常驻开关都保留，只绑定这张卡
 - 消息里的 `div` / HTML 面板直接渲染，`<img="表情名">` 会换成卡内对应的图片
@@ -53,6 +52,7 @@ LuzzyRi 1.1.20（128）精简记忆入口：移除聊天抽屉的 Character memo
 - 搜索默认用 Anysearch；工具调用可以设成「强制」
 - 工作 → Craft 可安装 Python、WordCraft、GridCraft、PdfCraft、DeckCraft、PhotoCraft、FilmCraft、SoundCraft，支持检查更新与失败回滚
 - 工作区和聊天附件里的 PDF、Office、表格、Markdown/HTML、图片、音频、视频直接在应用内预览
+- 角色工具页默认关闭的“媒体 → B站视频”，可在内置鹿溪或自定义角色上手动开启
 - 设置 → 迁移，可读取本机的 LuzzyRP 和 RikkaHub 数据或选择备份文件
 
 ## 安装

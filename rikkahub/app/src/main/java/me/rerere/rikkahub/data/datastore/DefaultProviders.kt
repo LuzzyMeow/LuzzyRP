@@ -9,6 +9,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import me.rerere.ai.provider.ProviderSetting
+import me.rerere.ai.provider.ProviderBackend
 import me.rerere.ai.provider.QuotaQuery
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
@@ -18,6 +19,19 @@ val DEFAULT_AUTO_MODEL_ID = Uuid.parse("b7055fb4-39f9-4042-a88a-0d80ed76cf08")
 
 /** 内置 DeepSeek 提供商，快速入门页的迁移流程会直接跳到它 */
 val DEEPSEEK_PROVIDER_ID = Uuid.parse("f099ad5b-ef03-446d-8e78-7e36787f780b")
+
+val STA1N_PROVIDER_ID = Uuid.parse("3de58b04-7ac6-4f25-8880-2e2638aeb1d6")
+
+val SSLL_PROVIDER_ID = Uuid.parse("90f5c64e-8dbf-468b-90c6-61434a55f7be")
+
+val LOCAL_MODEL_PROVIDER_ID = Uuid.parse("a8366958-ce0d-4dc5-9a10-e1b889752f67")
+
+/** 内置聚合站，使用多密钥顺序轮换与逐密钥协议。 */
+val MULTI_KEY_PROVIDER_IDS: Set<Uuid> = setOf(
+    STA1N_PROVIDER_ID,
+    SSLL_PROVIDER_ID,
+    DEEPSEEK_PROVIDER_ID,
+)
 
 private val LEGACY_DEFAULT_PROVIDERS = listOf(
     ProviderSetting.OpenAI(
@@ -108,18 +122,6 @@ private val LEGACY_DEFAULT_PROVIDERS = listOf(
                 """.trimIndent()
             )
         },
-    ),
-    ProviderSetting.OpenAI(
-        id = DEEPSEEK_PROVIDER_ID,
-        name = "DeepSeek",
-        baseUrl = "https://api.deepseek.com/v1",
-        apiKey = "",
-        builtIn = true,
-        quotaQuery = QuotaQuery(
-            enabled = true,
-            url = "{{baseUrl}}/user/balance",
-            resultPath = "balance_infos[0].total_balance"
-        )
     ),
     ProviderSetting.OpenAI(
         id = Uuid.parse("d6c4d8c6-3f62-4ca9-a6f3-7ade6b15ecc3"),
@@ -306,7 +308,16 @@ private val LEGACY_DEFAULT_PROVIDERS = listOf(
 
 val DEFAULT_PROVIDERS: List<ProviderSetting> = listOf(
     ProviderSetting.OpenAI(
-        id = Uuid.parse("3de58b04-7ac6-4f25-8880-2e2638aeb1d6"),
+        id = LOCAL_MODEL_PROVIDER_ID,
+        name = "本地模型 (llama.cpp)",
+        backend = ProviderBackend.LOCAL_LLAMA_CPP,
+        baseUrl = "",
+        apiKey = "",
+        enabled = true,
+        builtIn = true,
+    ),
+    ProviderSetting.OpenAI(
+        id = STA1N_PROVIDER_ID,
         name = "STA1N API🍪",
         baseUrl = "https://sta1n.ai/v1",
         apiKey = "",
@@ -329,6 +340,43 @@ val DEFAULT_PROVIDERS: List<ProviderSetting> = listOf(
         shortDescription = {
             Text("主要为 RP 玩家服务的站点")
         },
+    ),
+    ProviderSetting.OpenAI(
+        id = SSLL_PROVIDER_ID,
+        name = "SSLL API",
+        baseUrl = "https://api2.ssll.asia/v1",
+        apiKey = "",
+        enabled = true,
+        builtIn = true,
+        description = {
+            Text(
+                text = buildAnnotatedString {
+                    append("OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 与 Gemini 兼容接口")
+                    appendLine()
+                    append("文档：")
+                    withLink(LinkAnnotation.Url("https://api2.ssll.asia/docs/#address")) {
+                        withStyle(SpanStyle(MaterialTheme.colorScheme.primary)) {
+                            append("https://api2.ssll.asia/docs/#address")
+                        }
+                    }
+                }
+            )
+        },
+        shortDescription = {
+            Text("多线路 API 聚合，支持四种接口格式")
+        },
+    ),
+    ProviderSetting.OpenAI(
+        id = DEEPSEEK_PROVIDER_ID,
+        name = "DeepSeek",
+        baseUrl = "https://api.deepseek.com/v1",
+        apiKey = "",
+        builtIn = true,
+        quotaQuery = QuotaQuery(
+            enabled = true,
+            url = "{{baseUrl}}/user/balance",
+            resultPath = "balance_infos[0].total_balance"
+        )
     ),
 )
 

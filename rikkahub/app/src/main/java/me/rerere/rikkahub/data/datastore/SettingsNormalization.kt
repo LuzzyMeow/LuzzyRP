@@ -111,12 +111,6 @@ internal fun Settings.withBuiltInDefaults(phoneUseSupported: Boolean = PhoneUseM
                     defaultEmbeddingModelId,
                     phoneUseSupported = phoneUseSupported,
                 )
-            // 旧角色在建卡时没有选过类别，保持 RP 并标记为已选定（默认助手仍需先补齐资源）
-            !assistant.isBuiltIn && !assistant.memoryModeChosen -> assistant.copy(
-                memoryMode = AssistantMemoryMode.RP,
-                memoryModeChosen = true,
-            )
-
             !assistant.isBuiltIn && assistant.workspaceId?.toString() == DefaultAssistant.workspaceId ->
                 assistant.copy(workspaceId = null)
 

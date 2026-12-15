@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import me.rerere.ai.ui.UIMessagePart
@@ -12,6 +13,9 @@ import kotlin.uuid.Uuid
 class ChatInputState {
     val textContent = TextFieldState()
     var messageContent by mutableStateOf(listOf<UIMessagePart>())
+    /** 粘贴超长文本自动转成文件时记录 url -> 原始文本；只对这些文件显示“回到输入框”按钮 */
+    private val autoConvertedTexts = mutableStateMapOf<String, String>()
+    private var longTextConversionToken = 0L
     var editingMessage by mutableStateOf<Uuid?>(null)
 
     /** 编辑中的消息允许改思考内容时不为 null，见 [setContents] */
@@ -23,6 +27,8 @@ class ChatInputState {
     fun clearInput() {
         textContent.setTextAndPlaceCursorAtEnd("")
         messageContent = emptyList()
+        autoConvertedTexts.clear()
+        longTextConversionToken += 1
         editingMessage = null
         editingReasoning = null
         editingParts = null
@@ -145,6 +151,49 @@ class ChatInputState {
             newMessage.add(it)
         }
         messageContent = newMessage
+    }
+
+    /** 粘贴超长文本转文件时登记原文本，并作为附件加入输入框 */
+    fun addLongTextFile(document: UIMessagePart.Document, originalText: String) {
+        autoConvertedTexts[document.url] = originalText
+        addFiles(listOf(document))
+    }
+
+    fun isAutoConvertedTextFile(url: String): Boolean = autoConvertedTexts.containsKey(url)
+
+    /** 开始一次长文本转文件，返回本次转换 token；输入状态变化（清空等）后旧 token 失效。 */
+    fun beginLongTextConversion(): Long {
+        longTextConversionToken += 1
+        return longTextConversionToken
+    }
+
+    /**
+     * 写盘完成后登记附件：只有发起转换时的草稿仍是当前草稿（token 有效、文本与附件快照未变）才登记。
+     * 返回 false 时调用方应删除刚生成的文件。
+     */
+    fun acceptLongTextFile(
+        token: Long,
+        textSnapshot: String,
+        contentSnapshot: List<UIMessagePart>,
+        document: UIMessagePart.Document,
+        originalText: String,
+    ): Boolean {
+        if (longTextConversionToken != token) return false
+        if (textContent.text.toString() != textSnapshot) return false
+        if (messageContent != contentSnapshot) return false
+        addLongTextFile(document, originalText)
+        return true
+    }
+
+    /** 把自动转换的文件还原回输入框：移除附件、恢复文本；返回被移除的附件供调用方清理物理文件 */
+    fun takeAutoConvertedFile(url: String): UIMessagePart.Document? {
+        val originalText = autoConvertedTexts.remove(url) ?: return null
+        val part = messageContent.filterIsInstance<UIMessagePart.Document>().firstOrNull { it.url == url }
+        if (part != null) {
+            messageContent = messageContent.filterNot { it == part }
+        }
+        appendText(originalText)
+        return part
     }
 
     /**

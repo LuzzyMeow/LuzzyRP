@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="studio_theme">Studio</string>
+    <string name="luzzy_theme">Warm Slate</string>
     <string name="studio_no_characters">No matching characters</string>
     <string name="studio_work">Workspace</string>
     <string name="studio_empty_history">There are no conversations yet.</string>

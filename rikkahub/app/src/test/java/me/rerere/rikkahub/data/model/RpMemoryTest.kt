@@ -8,6 +8,7 @@ import me.rerere.rikkahub.data.ai.compactRpMemoryMessages
 import me.rerere.rikkahub.utils.JsonInstant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.serialization.json.jsonArray
@@ -51,6 +52,27 @@ class RpMemoryTest {
         val similarity = cosineSimilarity(source.toFloatArray(), dequantizeEmbedding(entry))
 
         assertTrue(similarity > 0.99f)
+    }
+
+    @Test
+    fun rejectsInvalidEmbeddingValues() {
+        assertNull(quantizeEmbedding(listOf(Float.NaN, 1f)))
+        assertNull(quantizeEmbedding(listOf(Float.POSITIVE_INFINITY, 1f)))
+
+        val entry = RpMemoryEntry(
+            assistantId = "a",
+            conversationId = "c",
+            memoryNo = 1,
+            turn = 1,
+            summary = "s",
+            embeddingQ = "AQI=",
+            embeddingScale = Float.NaN,
+            embeddingDims = 2,
+        )
+
+        assertTrue(dequantizeEmbedding(entry).isEmpty())
+        assertTrue(dequantizeEmbedding(entry.copy(embeddingScale = -1f)).isEmpty())
+        assertTrue(dequantizeEmbedding(entry.copy(embeddingScale = 1f, embeddingDims = 3)).isEmpty())
     }
 
     @Test

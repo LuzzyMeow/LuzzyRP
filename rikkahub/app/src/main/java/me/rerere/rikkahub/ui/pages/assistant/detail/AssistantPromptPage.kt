@@ -180,10 +180,10 @@ private fun AssistantPromptContent(
                     label = stringResource(R.string.assistant_page_system_prompt),
                     minLines = 5,
                     maxLines = 10,
-                    enabled = !assistant.isBuiltIn,
+                    enabled = true,
                 )
 
-                if (!assistant.isBuiltIn) {
+                run {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {

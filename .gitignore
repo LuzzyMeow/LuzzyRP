@@ -32,3 +32,6 @@ logs/
 /.claude/
 /$null
 /process.exit(2)
+
+# Operit2 只读参考克隆（体积大，不入库）
+docs/Operit2/

@@ -14,7 +14,7 @@ LuzzyRP **永远只保持单 `main` 仓库**，不再创建或保留远程 `rp-h
 | 子工程 | 目录 | 应用名 | applicationId | versionName / versionCode |
 | --- | --- | --- | --- | --- |
 | RP-Hub | `/` | `LuzzyRP` | `com.luzzymeow.luzzyrp` | `2.0.6.8` / `31` |
-| LuzzyRi | `/rikkahub/` | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.1.20` / `128` |
+| LuzzyRi | `/rikkahub/` | `LuzzyRi` | `com.luzzymeow.luzzyrp.rikkahub` | `1.1.28` / `136` |
 
 两个应用都只发布 debug APK。不要执行 `assembleRelease`、`bundlePlayRelease` 或发布 AAB。
 
@@ -94,7 +94,8 @@ rikkahub/app/build/outputs/apk/github/debug/app-github-universal-debug.apk
 
 - 根 `README.md` 必须描述两个应用、目录结构、版本、构建方式和最新 Release，保持可读、可扫描、不过度堆砌。
 - RP-Hub 的详细桥接、导出、快照和同步规则见 `docs/rp-hub-development.md`。
-- LuzzyRi 的角色卡、HTML/图片渲染、RP 记忆、供应商同步、迁移和默认值规则见 `rikkahub/AGENTS.md`，该文件对 `rikkahub/` 子树生效。
+- LuzzyRi 的角色卡、HTML/图片渲染、RP 记忆、供应商与迁移规则见 `rikkahub/AGENTS.md`，该文件对 `rikkahub/` 子树生效；LuzzyRi 与 LuzzyRP 数据独立，不再自动同步。
+- Operit2 上游只读参考克隆位于 `docs/Operit2/`（提交 `46f252e3`，Flutter + Rust），已在 `.gitignore` 忽略，不在其中开发；对比分析见 `docs/operit/COMPARISON.md`，本地模型落地设计见 `docs/operit/LOCAL_MODELS.md`，静态分析见 `docs/analysis/20261214-static-analysis.md`。
 - 修改行为时同步更新对应 README/AGENTS；不要只改代码而留下过期路径和分支说明。
 
 ## 设备验证

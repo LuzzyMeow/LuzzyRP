@@ -35,7 +35,6 @@ import me.rerere.rikkahub.service.DefaultAssistantInitializer
 import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.data.sync.BackupManager
 import me.rerere.rikkahub.data.sync.RestoreFailedException
-import me.rerere.rikkahub.data.sync.exporter.RpHubSnapshotPublisher
 import me.rerere.rikkahub.di.appModule
 import me.rerere.rikkahub.di.dataSourceModule
 import me.rerere.rikkahub.di.repositoryModule
@@ -111,6 +110,9 @@ class RikkaHubApp : Application() {
         // Ensure the built-in default assistant and its workspace exist
         ensureDefaultAssistant()
 
+        // 旧角色记忆模式一次性幂等迁移（必须在角色记忆页读取前完成）
+        migrateMemoryModes()
+
         // Load models.dev data for model capability matching, then refresh it in background
         updateModelsDev()
 
@@ -123,9 +125,6 @@ class RikkaHubApp : Application() {
 
         // Increment launch count
         incrementLaunchCount()
-
-        // Publish a snapshot LuzzyRP can read without any storage permission
-        publishLuzzyRpSnapshot()
 
         // Composer.setDiagnosticStackTraceMode(ComposeStackTraceMode.Auto)
     }
@@ -163,31 +162,6 @@ class RikkaHubApp : Application() {
                 Log.i(TAG, "incrementLaunchCount: $count")
             }.onFailure {
                 Log.e(TAG, "incrementLaunchCount failed", it)
-            }
-        }
-    }
-
-    private fun publishLuzzyRpSnapshot() {
-        get<AppScope>().launch(Dispatchers.IO) {
-            runCatching {
-                RpHubSnapshotPublisher.publish(
-                    context = this@RikkaHubApp,
-                    settingsStore = get(),
-                    conversationRepository = get(),
-                    memoryRepository = get(),
-                )
-            }.onFailure {
-                Log.e(TAG, "publishLuzzyRpSnapshot failed", it)
-            }
-        }
-        get<AppScope>().launch {
-            get<SettingsStore>().settingsFlow.collect {
-                RpHubSnapshotPublisher.schedule(
-                    context = this@RikkaHubApp,
-                    settingsStore = get(),
-                    conversationRepository = get(),
-                    memoryRepository = get(),
-                )
             }
         }
     }
@@ -245,6 +219,16 @@ class RikkaHubApp : Application() {
             }.onFailure {
                 Log.e(TAG, "ensureDefaultAssistant failed", it)
             }
+        }
+    }
+
+    private fun migrateMemoryModes() {
+        try {
+            runBlocking(Dispatchers.IO) {
+                get<me.rerere.rikkahub.data.ai.MemoryModeMigration>().run()
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "migrateMemoryModes failed", e)
         }
     }
 

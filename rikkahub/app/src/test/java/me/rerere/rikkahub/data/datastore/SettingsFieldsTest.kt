@@ -24,6 +24,7 @@ import me.rerere.rikkahub.data.model.UiScriptSettings
 import me.rerere.rikkahub.data.model.UiScriptVariableMode
 import me.rerere.rikkahub.data.sync.s3.S3Config
 import me.rerere.rikkahub.ui.theme.CustomTheme
+import me.rerere.rikkahub.ui.theme.PresetThemes
 import me.rerere.search.SearchCommonOptions
 import me.rerere.search.SearchServiceOptions
 import org.junit.Assert.assertEquals
@@ -89,7 +90,7 @@ class SettingsFieldsTest {
         assertEquals(20, settings.rpMemory.summaryKeepFloors)
         assertEquals(5, settings.rpMemory.classicConcurrency)
         assertEquals(false, settings.dynamicColor)
-        assertEquals("studio", settings.themeId)
+        assertEquals(PresetThemes[0].id, settings.themeId)
         assertEquals(8080, settings.webServerPort)
     }
 
@@ -109,6 +110,25 @@ class SettingsFieldsTest {
         val normalized = settings.normalized(phoneUseSupported = false)
 
         assertFalse(normalized.assistants.single().localTools.contains(LocalToolOption.PhoneUse))
+    }
+
+    @Test
+    fun `bilibili video option round trips through settings`() {
+        val settings = Settings(
+            assistants = listOf(
+                Assistant(
+                    id = id(21),
+                    name = "B station",
+                    localTools = listOf(LocalToolOption.BilibiliVideo),
+                )
+            )
+        )
+        val preferences = mutablePreferencesOf().apply { putSettings(settings) }
+
+        assertEquals(
+            listOf(LocalToolOption.BilibiliVideo),
+            preferences.toSettings().assistants.single().localTools,
+        )
     }
 
     @Test

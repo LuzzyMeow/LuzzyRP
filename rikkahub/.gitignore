@@ -12,3 +12,5 @@ local.properties
 .history
 .kotlin
 documents/rikkahub/
+/frontend-backup-*/
+/web-ui/app-backup-*/

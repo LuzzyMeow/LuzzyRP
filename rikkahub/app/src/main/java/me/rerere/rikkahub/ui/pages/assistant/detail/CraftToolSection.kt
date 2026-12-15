@@ -84,6 +84,8 @@ import me.rerere.rikkahub.data.craft.PythonRuntimeState
 import me.rerere.rikkahub.data.craft.compareCraftVersions
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
+import me.rerere.rikkahub.utils.toLocalDateTime
+import java.time.Instant
 
 private data class CraftRow(
     val option: LocalToolOption,
@@ -740,7 +742,11 @@ private fun tileStateLabel(state: CraftToolState, installed: InstalledCraft?, up
         CraftToolState.MISSING -> stringResource(R.string.craft_not_installed)
         CraftToolState.UNINSTALLED -> stringResource(R.string.craft_not_installed)
         CraftToolState.DOWNLOADING -> stringResource(R.string.craft_tool_downloading_short)
-        CraftToolState.INSTALLED -> stringResource(R.string.craft_tool_installed, installed?.version.orEmpty())
+        CraftToolState.INSTALLED -> stringResource(
+            R.string.craft_tool_installed_with_date,
+            installed?.version.orEmpty(),
+            craftInstalledDate(installed),
+        )
         CraftToolState.UPDATE_AVAILABLE -> stringResource(R.string.craft_update_available, updateVersion.orEmpty())
         CraftToolState.PROBE_PENDING -> stringResource(R.string.craft_probe_pending)
         CraftToolState.UNSUPPORTED -> stringResource(R.string.craft_abi_unsupported)
@@ -946,12 +952,17 @@ private fun CraftRowStateContent(
                 Text(
                     text = if (inSheet) {
                         stringResource(
-                            R.string.craft_installed_details,
+                            R.string.craft_tool_installed_details_with_date,
                             installed?.version.orEmpty(),
+                            craftInstalledDate(installed),
                             formatMegabytes(installed?.sizeBytes ?: 0L),
                         )
                     } else {
-                        stringResource(R.string.craft_tool_installed, installed?.version.orEmpty())
+                        stringResource(
+                            R.string.craft_tool_installed_with_date,
+                            installed?.version.orEmpty(),
+                            craftInstalledDate(installed),
+                        )
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -980,6 +991,12 @@ private fun CraftRowStateContent(
         }
     }
 }
+
+private fun craftInstalledDate(installed: InstalledCraft?): String =
+    installed?.installedAt
+        ?.takeIf { it > 0L }
+        ?.let { Instant.ofEpochMilli(it).toLocalDateTime() }
+        .orEmpty()
 
 @Composable
 private fun CraftProgress(progress: CraftInstallProgress, expected: Long) {

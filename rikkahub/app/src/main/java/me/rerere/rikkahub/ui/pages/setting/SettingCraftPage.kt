@@ -72,6 +72,8 @@ import me.rerere.rikkahub.data.craft.CraftProbeStatus
 import me.rerere.rikkahub.data.craft.CraftStore
 import me.rerere.rikkahub.data.craft.CraftUpdateChecker
 import me.rerere.rikkahub.data.craft.InstalledCraft
+import me.rerere.rikkahub.utils.toLocalDateTime
+import java.time.Instant
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
@@ -407,8 +409,12 @@ private fun CraftRowDetails(
                 CraftRowState.INSTALLED -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = stringResource(
-                            R.string.craft_installed_details,
+                            R.string.craft_tool_installed_details_with_date,
                             installed?.version.orEmpty(),
+                            installed?.installedAt
+                                ?.takeIf { it > 0L }
+                                ?.let { Instant.ofEpochMilli(it).toLocalDateTime() }
+                                .orEmpty(),
                             formatMegabytes(installed?.sizeBytes ?: 0L),
                         ),
                         color = MaterialTheme.colorScheme.primary,

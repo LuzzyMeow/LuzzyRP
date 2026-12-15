@@ -181,7 +181,7 @@ data class DisplaySetting(
     val autoPlayTTSAfterGeneration: Boolean = false,
     val voiceModeListenWhileReplying: Boolean = true,
     val pasteLongTextAsFile: Boolean = false,
-    val pasteLongTextThreshold: Int = 1000,
+    val pasteLongTextThreshold: Int = 3000,
     val sendOnEnter: Boolean = false,
     val swipeToConversationMap: Boolean = true,
     val enableAutoScroll: Boolean = true,

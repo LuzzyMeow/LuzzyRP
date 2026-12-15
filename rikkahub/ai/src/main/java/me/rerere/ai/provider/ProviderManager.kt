@@ -16,6 +16,7 @@ class ProviderManager(
     client: OkHttpClient,
     context: Context,
     accountCredentials: AccountCredentialProvider,
+    keyRuntime: ProviderKeyRuntime,
 ) {
     // 存储已注册的Provider实例
     private val providers = mutableMapOf<String, Provider<*>>()
@@ -24,7 +25,7 @@ class ProviderManager(
         ImageEncodeCache.init(context.cacheDir)
 
         // 注册默认Provider
-        registerProvider("openai", OpenAIProvider(client, context))
+        registerProvider("openai", OpenAIProvider(client, context, keyRuntime))
         registerProvider("google", GoogleProvider(client, context))
         registerProvider("claude", ClaudeProvider(client, context))
         registerProvider("chatgpt", ChatGPTProvider(client, accountCredentials))
@@ -60,11 +61,16 @@ class ProviderManager(
     fun <T : ProviderSetting> getProviderByType(setting: T): Provider<T> {
         @Suppress("UNCHECKED_CAST")
         return when (setting) {
-            is ProviderSetting.OpenAI -> getProvider("openai")
+            is ProviderSetting.OpenAI -> getProvider(setting.backend.providerName())
             is ProviderSetting.Google -> getProvider("google")
             is ProviderSetting.Claude -> getProvider("claude")
             is ProviderSetting.ChatGPT -> getProvider("chatgpt")
             is ProviderSetting.Grok -> getProvider("grok")
         } as Provider<T>
     }
+}
+
+internal fun ProviderBackend.providerName(): String = when (this) {
+    ProviderBackend.REMOTE -> "openai"
+    ProviderBackend.LOCAL_LLAMA_CPP -> "local"
 }

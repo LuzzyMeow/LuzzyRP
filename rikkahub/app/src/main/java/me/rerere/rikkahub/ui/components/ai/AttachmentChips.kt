@@ -42,6 +42,7 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Files02
 import me.rerere.hugeicons.stroke.MusicNote03
@@ -189,6 +190,7 @@ internal fun MediaFileInputRow(
                 }
 
                 is UIMessagePart.Document -> {
+                    val revertible = state.isAutoConvertedTextFile(part.url)
                     AttachmentChip(
                         title = attachmentNameFromUrl(
                             url = part.url,
@@ -197,7 +199,15 @@ internal fun MediaFileInputRow(
                             displayNameByFileName = displayNameByFileName
                         ),
                         leading = { AttachmentLeadingIcon(icon = HugeIcons.Files02) },
-                        onRemove = { removePart(part, part.url) }
+                        onRemove = { removePart(part, part.url) },
+                        onRevert = if (revertible) {
+                            {
+                                val removed = state.takeAutoConvertedFile(part.url)
+                                if (removed != null && state.shouldDeleteFileOnRemove(removed)) {
+                                    filesManager.deleteChatFiles(listOf(removed.url.toUri()))
+                                }
+                            }
+                        } else null,
                     )
                 }
 
@@ -213,6 +223,7 @@ private fun AttachmentChip(
     leading: @Composable () -> Unit,
     onRemove: () -> Unit,
     onClick: (() -> Unit)? = null,
+    onRevert: (() -> Unit)? = null,
 ) {
     Surface(
         modifier = Modifier
@@ -239,6 +250,22 @@ private fun AttachmentChip(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.widthIn(min = 40.dp, max = 180.dp),
             )
+            if (onRevert != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .size(26.dp)
+                        .clickable(onClick = onRevert),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.ArrowLeft01,
+                        contentDescription = stringResource(R.string.chat_input_revert_to_text),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .clip(CircleShape)

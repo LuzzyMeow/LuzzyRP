@@ -192,8 +192,10 @@ class ChatGPTProviderTest {
         assertTrue(ProviderSetting.ChatGPT().supportsBuiltInSearch)
         assertTrue(ProviderSetting.Google().supportsBuiltInSearch)
         assertTrue(ProviderSetting.Claude().supportsBuiltInSearch)
-        assertTrue(ProviderSetting.OpenAI(useResponseApi = true).supportsBuiltInSearch)
-        assertFalse(ProviderSetting.OpenAI(useResponseApi = false).supportsBuiltInSearch)
+        // legacy 单 Key 路径：按 04_decision_r02 的 D2，只有 useResponseApi 且 apiKey 非空才支持内置搜索。
+        assertTrue(ProviderSetting.OpenAI(useResponseApi = true, apiKey = "sk-test").supportsBuiltInSearch)
+        assertFalse(ProviderSetting.OpenAI(useResponseApi = true).supportsBuiltInSearch)
+        assertFalse(ProviderSetting.OpenAI(useResponseApi = false, apiKey = "sk-test").supportsBuiltInSearch)
     }
 
     @Test

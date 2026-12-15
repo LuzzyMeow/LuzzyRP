@@ -209,7 +209,8 @@ class MemoryFileEmbeddingManager(
         }
         val stale = files.filter { file ->
             val cached = stored[file.path]
-            cached == null || cached.contentHash != file.version || cached.modelId != modelId.toString()
+            cached == null || cached.contentHash != file.version || cached.modelId != modelId.toString() ||
+                dequantize(cached).isEmpty()
         }
         if (stale.isEmpty()) return
         stale.chunked(EMBEDDING_BATCH_SIZE).forEach { batch ->
@@ -269,11 +270,12 @@ class MemoryFileEmbeddingManager(
 }
 
 private fun dequantize(embedding: MemoryEmbeddingEntity): FloatArray {
-    if (embedding.embeddingDims <= 0) return FloatArray(0)
+    if (embedding.embeddingDims <= 0 || !embedding.embeddingScale.isFinite() || embedding.embeddingScale <= 0f) return FloatArray(0)
     return runCatching {
         val bytes = java.util.Base64.getDecoder().decode(embedding.embeddingQ)
         if (bytes.size != embedding.embeddingDims) return FloatArray(0)
         FloatArray(bytes.size) { index -> bytes[index] * embedding.embeddingScale }
+            .takeIf { values -> values.all { it.isFinite() } } ?: FloatArray(0)
     }.getOrDefault(FloatArray(0))
 }
 

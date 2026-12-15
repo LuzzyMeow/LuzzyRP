@@ -43,6 +43,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
+import me.rerere.rikkahub.ui.components.LuzzyLaunchExperience
+import me.rerere.rikkahub.ui.pages.bilibili.BilibiliLoginPage
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -130,6 +132,7 @@ import me.rerere.rikkahub.ui.pages.setting.SettingMcpDetailPage
 import me.rerere.rikkahub.ui.pages.setting.SettingMcpPage
 import me.rerere.rikkahub.ui.pages.setting.MemorySettingsPage
 import me.rerere.rikkahub.ui.pages.setting.SettingModelPage
+import me.rerere.rikkahub.ui.pages.setting.LocalModelsPage
 import me.rerere.rikkahub.ui.pages.setting.SettingPage
 import me.rerere.rikkahub.ui.pages.setting.SettingProviderDetailPage
 import me.rerere.rikkahub.ui.pages.setting.SettingProviderPage
@@ -200,6 +203,8 @@ class RouteActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleIntent(intent)
         }
+        val launchFromHome = intent.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         setContent {
             RikkahubTheme {
                 setSingletonImageLoaderFactory { context ->
@@ -221,7 +226,9 @@ class RouteActivity : ComponentActivity() {
                         }
                         .build()
                 }
-                AppRoutes()
+                LuzzyLaunchExperience(enabled = launchFromHome) {
+                    AppRoutes()
+                }
             }
         }
     }
@@ -435,6 +442,10 @@ class RouteActivity : ComponentActivity() {
                                 AssistantLocalToolPage(key.id)
                             }
 
+                            entry<Screen.BilibiliLogin> {
+                                BilibiliLoginPage()
+                            }
+
                             entry<Screen.Translator> {
                                 TranslatorPage()
                             }
@@ -515,6 +526,10 @@ class RouteActivity : ComponentActivity() {
 
                             entry<Screen.SettingModels> {
                                 SettingModelPage()
+                            }
+
+                            entry<Screen.SettingLocalModels> {
+                                LocalModelsPage()
                             }
 
                             entry<Screen.SettingAbout> {
@@ -749,6 +764,9 @@ sealed interface Screen : NavKey {
     data class AssistantLocalTool(val id: String) : Screen
 
     @Serializable
+    data object BilibiliLogin : Screen
+
+    @Serializable
     data object Translator : Screen
 
     @Serializable
@@ -807,6 +825,9 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object SettingModels : Screen
+
+    @Serializable
+    data object SettingLocalModels : Screen
 
     @Serializable
     data object SettingAbout : Screen

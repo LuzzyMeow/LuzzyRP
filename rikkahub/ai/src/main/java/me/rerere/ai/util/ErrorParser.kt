@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
-class HttpException(
+open class HttpException(
     message: String
 ) : RuntimeException(message)
 

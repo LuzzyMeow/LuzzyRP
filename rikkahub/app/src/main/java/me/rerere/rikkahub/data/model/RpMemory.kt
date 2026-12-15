@@ -199,8 +199,9 @@ fun RpMemorySettings.normalized(): RpMemorySettings = copy(
 
 fun quantizeEmbedding(embedding: List<Float>): Triple<String, Float, Int>? {
     if (embedding.isEmpty()) return null
+    if (embedding.any { !it.isFinite() }) return null
     val maxAbs = embedding.maxOf { abs(it) }
-    if (maxAbs <= 0f) return null
+    if (!maxAbs.isFinite() || maxAbs <= 0f) return null
     val bytes = ByteArray(embedding.size) { index ->
         ((embedding[index] / maxAbs) * 127f).roundToInt().coerceIn(-127, 127).toByte()
     }
@@ -213,11 +214,12 @@ fun quantizeEmbedding(embedding: List<Float>): Triple<String, Float, Int>? {
 
 fun dequantizeEmbedding(entry: RpMemoryEntry): FloatArray {
     val encoded = entry.embeddingQ ?: return FloatArray(0)
-    if (entry.embeddingDims <= 0) return FloatArray(0)
+    if (entry.embeddingDims <= 0 || !entry.embeddingScale.isFinite() || entry.embeddingScale <= 0f) return FloatArray(0)
     return runCatching {
         val bytes = Base64.getDecoder().decode(encoded)
         if (bytes.size != entry.embeddingDims) return FloatArray(0)
         FloatArray(bytes.size) { index -> bytes[index] * entry.embeddingScale }
+            .takeIf { values -> values.all { it.isFinite() } } ?: FloatArray(0)
     }.getOrDefault(FloatArray(0))
 }
 

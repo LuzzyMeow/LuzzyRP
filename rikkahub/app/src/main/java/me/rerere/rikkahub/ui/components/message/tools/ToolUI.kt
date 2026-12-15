@@ -110,7 +110,6 @@ object ToolUIRegistry {
         WriteFileToolUI,
         ShellToolUI,
         PhoneUseToolUI,
-        MemoryEmbeddingToolUI,
     ).plus(MemoryFileToolUI.all).associateBy { it.toolName }
 
     /** 查找工具对应的渲染器, 未注册时返回默认渲染器 */
@@ -119,6 +118,20 @@ object ToolUIRegistry {
 
 internal fun JsonElement?.getStringContent(key: String): String? =
     this?.jsonObjectOrNull?.get(key)?.jsonPrimitiveOrNull?.contentOrNull
+
+/**
+ * RTK 的归档提示只用于让模型回读完整输出，不作为用户可见的压缩状态展示。
+ */
+internal fun String.withoutRtkCompressionStatus(): String {
+    val normalized = replace("\r\n", "\n")
+    if (!normalized.startsWith(RTK_OUTPUT_PREFIX)) return this
+    val firstLineEnd = normalized.indexOf('\n')
+    if (firstLineEnd < 0) return this
+    val usageStart = firstLineEnd + 1
+    if (!normalized.startsWith(RTK_USAGE_PREFIX, startIndex = usageStart)) return this
+    val usageLineEnd = normalized.indexOf('\n', startIndex = usageStart)
+    return if (usageLineEnd < 0) "" else normalized.substring(usageLineEnd + 1)
+}
 
 /**
  * 默认工具详情: 入参与输出的 JSON 高亮展示
@@ -172,9 +185,11 @@ fun DefaultToolPreview(
                             is UIMessagePart.Text -> HighlightCodeBlock(
                                 code = runCatching {
                                     JsonInstantPretty.encodeToString(
-                                        JsonInstant.parseToJsonElement(part.text)
+                                        JsonInstant.parseToJsonElement(
+                                            part.text.withoutRtkCompressionStatus()
+                                        )
                                     )
-                                }.getOrElse { part.text },
+                                }.getOrElse { part.text.withoutRtkCompressionStatus() },
                                 language = "json",
                                 style = TextStyle(fontSize = 10.sp, lineHeight = 12.sp)
                             )
@@ -193,3 +208,6 @@ fun DefaultToolPreview(
         }
     }
 }
+
+private const val RTK_OUTPUT_PREFIX = "[rtk] output compressed; full text: "
+private const val RTK_USAGE_PREFIX = "Use workspace_shell: cat "

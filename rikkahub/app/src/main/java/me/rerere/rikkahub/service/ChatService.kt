@@ -90,7 +90,6 @@ import me.rerere.rikkahub.data.model.selectBranch
 import me.rerere.rikkahub.data.model.toMessageNode
 import me.rerere.rikkahub.data.model.withAssistantUpdate
 import me.rerere.rikkahub.data.model.withNodeFavorite
-import me.rerere.rikkahub.data.model.withUiOnlyMemoryEmbedding
 import me.rerere.rikkahub.data.model.withToolApproval
 import me.rerere.rikkahub.data.model.withTranslation
 import me.rerere.rikkahub.data.model.withoutConversationFields
@@ -98,7 +97,6 @@ import me.rerere.rikkahub.data.model.UiScriptVariableMode
 import me.rerere.rikkahub.data.model.withoutUnresumableToolCalls
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.RpMemoryRepository
-import me.rerere.rikkahub.data.sync.exporter.RpHubSnapshotPublisher
 import me.rerere.rikkahub.data.repository.FolderRepository
 import me.rerere.rikkahub.web.BadRequestException
 import me.rerere.rikkahub.web.NotFoundException
@@ -214,12 +212,6 @@ class ChatService(
                 val removedNodeIds = previous.messageNodes.map { it.id }.filterNot { it in currentNodeIds }
                 if (removedNodeIds.isNotEmpty()) conversationRepo.deleteNodeFavorites(current.id, removedNodeIds)
             }
-            RpHubSnapshotPublisher.schedule(
-                context = context,
-                settingsStore = settingsStore,
-                conversationRepository = conversationRepo,
-                memoryRepository = rpMemoryRepository,
-            )
         }
     }
 
@@ -793,11 +785,6 @@ class ChatService(
             val canCompress = regenerateNodeId == null || conversation.messageNodes.lastOrNull()?.id == regenerateNodeId
 
             val turn = requestFactory.createContext(settings, conversation)
-            val memoryEmbeddingPart =
-                turn.memoryRecallTrace?.toUiToolPart() ?: turn.memoryFileRecall?.toUiToolPart()
-            val memoryEmbeddingNodeId = target.nodeId.takeIf {
-                memoryEmbeddingPart != null && target.continuedMessageId == null
-            }
             senderName = if (turn.assistant.useAssistantAvatar) {
                 turn.assistant.name.ifEmpty { context.getString(R.string.assistant_page_default_assistant) }
             } else {
@@ -838,11 +825,7 @@ class ChatService(
                             is AgentEvent.MessageUpdated -> {
                                 // 生成过程中只有网络重试的提示会留着，收到新内容说明重试已经成功
                                 session.processingStatus.value = null
-                                val displayMessage = if (replyNodeId == memoryEmbeddingNodeId) {
-                                    event.message.withUiOnlyMemoryEmbedding(checkNotNull(memoryEmbeddingPart))
-                                } else {
-                                    event.message
-                                }
+                                val displayMessage = event.message
                                 session.update { it.upsertMessage(replyNodeId, displayMessage) }
                                 session.replyMessageId.value = displayMessage.id
                                 // 通知等边缘副作用由 ChatNotificationManager 消费；
@@ -1642,12 +1625,6 @@ class ChatService(
         _conversationDeletedFlow.emit(conversationId)
         // 后台命令随会话一起终止, 撤销删除也不会恢复; 终止要等宽限期, 不阻塞删除
         appScope.launch { backgroundShellManager.killConversation(conversationId) }
-        RpHubSnapshotPublisher.schedule(
-            context = context,
-            settingsStore = settingsStore,
-            conversationRepository = conversationRepo,
-            memoryRepository = rpMemoryRepository,
-        )
     }
 
     suspend fun deleteConversationsOfAssistant(assistantId: Uuid) {

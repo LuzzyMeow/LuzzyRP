@@ -39,6 +39,9 @@ import me.rerere.ai.provider.supportsQuota
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.account.AccountLoginStatus
 import me.rerere.rikkahub.data.ai.account.ChatGPTAuth
+import me.rerere.rikkahub.data.datastore.MULTI_KEY_PROVIDER_IDS
+import me.rerere.rikkahub.data.datastore.DEEPSEEK_PROVIDER_ID
+import me.rerere.ai.provider.ProviderProtocol
 import me.rerere.oauth.CustomTabsOAuthAuthorizationLauncher
 import me.rerere.rikkahub.data.ai.account.ProviderAccountManager
 import me.rerere.rikkahub.data.datastore.DEFAULT_PROVIDERS
@@ -311,10 +314,13 @@ private fun ProviderConfigureOpenAI(
 ) {
     val toaster = LocalToaster.current
     val responseAPIWarning = stringResource(R.string.setting_provider_page_response_api_warning)
+    val multiKeyProvider = provider.id in MULTI_KEY_PROVIDER_IDS || provider.keyEntries.isNotEmpty()
 
     CardGroup {
         nameItem(provider, onEdit)
-        apiKeyItem(provider.apiKey) { onEdit(provider.copy(apiKey = it)) }
+        if (!multiKeyProvider && provider.keyEntries.isEmpty()) {
+            apiKeyItem(provider.apiKey) { onEdit(provider.copy(apiKey = it)) }
+        }
         textFieldItem(
             label = R.string.setting_provider_page_api_base_url,
             value = provider.baseUrl,
@@ -341,20 +347,34 @@ private fun ProviderConfigureOpenAI(
     }
 
     CardGroup {
-        switchItem(
-            checked = provider.useResponseApi,
-            onCheckedChange = {
-                onEdit(provider.copy(useResponseApi = it))
-                if (it && provider.baseUrl.toHttpUrlOrNull()?.host != "api.openai.com") {
-                    toaster.show(message = responseAPIWarning, type = ToastType.Warning)
-                }
-            },
-            headlineContent = { Text(stringResource(R.string.setting_provider_page_response_api)) },
-        )
+        if (!multiKeyProvider && provider.keyEntries.isEmpty()) {
+            switchItem(
+                checked = provider.useResponseApi,
+                onCheckedChange = {
+                    onEdit(provider.copy(useResponseApi = it))
+                    if (it && provider.baseUrl.toHttpUrlOrNull()?.host != "api.openai.com") {
+                        toaster.show(message = responseAPIWarning, type = ToastType.Warning)
+                    }
+                },
+                headlineContent = { Text(stringResource(R.string.setting_provider_page_response_api)) },
+            )
+        }
         switchItem(
             checked = provider.includeHistoryReasoning,
             onCheckedChange = { onEdit(provider.copy(includeHistoryReasoning = it)) },
             headlineContent = { Text(stringResource(R.string.setting_provider_page_include_history_reasoning)) },
+        )
+    }
+
+    if (multiKeyProvider) {
+        ProviderKeyEntriesEditor(
+            provider = provider,
+            onEdit = onEdit,
+            protocols = if (provider.id == DEEPSEEK_PROVIDER_ID) {
+                listOf(ProviderProtocol.OPENAI_CHAT)
+            } else {
+                ProviderProtocol.entries
+            },
         )
     }
 }

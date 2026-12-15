@@ -10,6 +10,10 @@ import io.pebbletemplates.pebble.PebbleEngine
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import me.rerere.ai.provider.ProviderManager
+import me.rerere.ai.provider.ProviderKeyRuntime
+import me.rerere.ai.provider.providers.local.InstalledLocalModelResolver
+import me.rerere.ai.provider.providers.local.LocalModelProvider
+import me.rerere.rikkahub.data.localmodels.DownloadedLocalModelResolver
 import me.rerere.common.http.AcceptLanguageBuilder
 import me.rerere.mediagen.provider.MediaGenerationManager
 import me.rerere.rikkahub.AppScope
@@ -305,7 +309,24 @@ val dataSourceModule = module {
     }
 
     single {
-        ProviderManager(client = get(), context = get(), accountCredentials = get<ProviderAccountManager>())
+        ProviderKeyRuntime(context = get(), client = get())
+    }
+
+    single {
+        me.rerere.rikkahub.data.localmodels.LocalModelDownloadManager(context = get(), client = get())
+    }
+
+    single<InstalledLocalModelResolver> { DownloadedLocalModelResolver(get()) }
+
+    single { LocalModelProvider(resolver = get()) }
+
+    single {
+        ProviderManager(
+            client = get(),
+            context = get(),
+            accountCredentials = get<ProviderAccountManager>(),
+            keyRuntime = get(),
+        ).apply { registerProvider("local", get<LocalModelProvider>()) }
     }
 
     single { BackupManager(context = get(), database = get(), settingsStore = get(), json = get()) }

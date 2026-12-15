@@ -20,6 +20,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.hooks.rememberAvatarShape
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.utils.computeAIIconByName
+import me.rerere.rikkahub.utils.LOCAL_MODEL_APP_ICON
 import me.rerere.rikkahub.utils.toCssHex
 
 @Composable
@@ -30,6 +31,20 @@ private fun AIIcon(
     loading: Boolean = false,
     color: Color = MaterialTheme.colorScheme.secondaryContainer,
 ) {
+    if (path == LOCAL_MODEL_APP_ICON) {
+        Surface(
+            modifier = modifier.size(24.dp),
+            shape = rememberAvatarShape(loading),
+            color = color,
+        ) {
+            AsyncImage(
+                model = R.mipmap.ic_launcher,
+                contentDescription = name,
+                modifier = Modifier.padding(4.dp),
+            )
+        }
+        return
+    }
     val contentColor = LocalContentColor.current
     val context = LocalContext.current
     val model = remember(path, contentColor, context) {

@@ -96,6 +96,7 @@ import me.rerere.rikkahub.data.model.AssistantAffectScope
 import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.model.RpMemoryEntry
+import me.rerere.rikkahub.data.model.isUiOnlyMemoryEmbedding
 import me.rerere.rikkahub.data.model.replaceRegexes
 import me.rerere.rikkahub.data.ai.tools.PRESENT_FILE_TOOL_NAME
 import me.rerere.rikkahub.data.ai.tools.SHOW_IMAGE_TOOL_NAME
@@ -652,7 +653,9 @@ private fun MessagePartsBlock(
             }
 
             expanded.flatMap { item ->
-                if (item is UIMessagePart.Tool && item.isExecuted) {
+                if (item is UIMessagePart.Tool && item.isUiOnlyMemoryEmbedding()) {
+                    emptyList()
+                } else if (item is UIMessagePart.Tool && item.isExecuted) {
                     when (item.toolName) {
                         SHOW_IMAGE_TOOL_NAME -> listOf(item) + item.output.filterIsInstance<UIMessagePart.Image>()
                         PRESENT_FILE_TOOL_NAME -> listOf(item) + item.output.filterIsInstance<UIMessagePart.Document>()

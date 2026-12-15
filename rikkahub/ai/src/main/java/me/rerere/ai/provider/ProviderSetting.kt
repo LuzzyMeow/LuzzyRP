@@ -35,18 +35,45 @@ enum class ClaudePromptCacheTtl(val apiValue: String?) {
     ONE_HOUR("1h")
 }
 
+/** 保留现有 OpenAI 设置结构，用独立后端选择本机推理。旧数据默认走远端。 */
+@Serializable
+enum class ProviderBackend { REMOTE, LOCAL_LLAMA_CPP }
+
 /**
  * 是否支持模型内置联网搜索（[BuiltInTools.Search]）。
  *
- * OpenAI 兼容提供商只有 Responses API 有 `web_search` 工具，Chat Completions 没有。
+ * 各协议实际支持的模型内置工具见 [ProviderProtocol.supportsBuiltInTool]。
  */
 val ProviderSetting.supportsBuiltInSearch: Boolean
     get() = when (this) {
-        is ProviderSetting.OpenAI -> useResponseApi
+        is ProviderSetting.OpenAI ->
+            if (backend == ProviderBackend.LOCAL_LLAMA_CPP) {
+                false
+            } else if (keyEntries.isNotEmpty()) {
+                keyEntries.any { it.enabled && it.key.isNotBlank() && it.protocol.supportsBuiltInTool(BuiltInTools.Search) }
+            } else {
+                useResponseApi && apiKey.isNotBlank()
+            }
         is ProviderSetting.Google -> true
         is ProviderSetting.Claude -> true
         is ProviderSetting.Account -> true
     }
+
+/**
+ * 该协议实际会序列化的模型内置工具。
+ * 对照：ResponseAPI 有 Search/ImageGeneration（忽略 UrlContext）；ClaudeProvider 有 Search；
+ * GoogleProvider 有 Search/UrlContext；OpenAI Chat Completions 不序列化 model.tools（无内置工具）。
+ */
+fun ProviderProtocol.supportsBuiltInTool(tool: BuiltInTools): Boolean = when (tool) {
+    BuiltInTools.Search ->
+        this == ProviderProtocol.OPENAI_RESPONSES || this == ProviderProtocol.ANTHROPIC || this == ProviderProtocol.GEMINI
+    BuiltInTools.UrlContext -> this == ProviderProtocol.GEMINI
+    BuiltInTools.ImageGeneration -> this == ProviderProtocol.OPENAI_RESPONSES
+}
+
+/** 请求要求多个内置工具时，候选协议必须支持全部所需工具。 */
+fun eligibleBuiltInToolProtocols(requiredTools: Set<BuiltInTools>): Set<ProviderProtocol> =
+    ProviderProtocol.entries.filterTo(mutableSetOf()) { protocol -> requiredTools.all { protocol.supportsBuiltInTool(it) } }
 
 @Serializable
 sealed class ProviderSetting {
@@ -103,6 +130,9 @@ sealed class ProviderSetting {
         var useResponseApi: Boolean = false,
         var includeHistoryReasoning: Boolean = true,
         var responsesPath: String = "/responses",
+        // 为空时继续使用 apiKey 字段；非空时按列表顺序轮换，每个 Key 使用自己的协议。
+        var keyEntries: List<ProviderKeyEntry> = emptyList(),
+        val backend: ProviderBackend = ProviderBackend.REMOTE,
     ) : ApiKey() {
         override fun withQuotaQuery(query: QuotaQuery): ApiKey = copy(quotaQuery = query)
 

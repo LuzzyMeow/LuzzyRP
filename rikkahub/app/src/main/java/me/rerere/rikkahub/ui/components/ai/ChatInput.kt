@@ -62,6 +62,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -84,10 +85,14 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.net.toUri
 import me.rerere.ui.toast.ToastType
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.ModelType
@@ -126,6 +131,12 @@ import me.rerere.rikkahub.ui.pages.chat.VoicePhase
 import me.rerere.rikkahub.ui.pages.chat.VoiceSessionState
 import kotlin.uuid.Uuid
 
+// 粘贴文本超过该字符数时自动转成 Markdown 文件；文件上可一键还原回输入框
+private const val LONG_TEXT_TO_FILE_THRESHOLD = 3000
+
+internal fun shouldConvertLongTextToFile(text: String): Boolean =
+    text.length > LONG_TEXT_TO_FILE_THRESHOLD
+
 @Composable
 fun ChatInput(
     state: ChatInputState,
@@ -153,7 +164,6 @@ fun ChatInput(
     onStartVoiceMode: (() -> Unit)? = null,
     voiceState: VoiceSessionState = VoiceSessionState(),
     onStopVoiceMode: () -> Unit = {},
-    compressionSavedTokens: Int = 0,
 ) {
     val toaster = LocalToaster.current
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
@@ -242,43 +252,6 @@ fun ChatInput(
                 .padding(bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            AnimatedVisibility(
-                visible = compressionSavedTokens > 0,
-                enter = fadeIn() + scaleIn(initialScale = 0.92f),
-                exit = fadeOut() + scaleOut(targetScale = 0.92f),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = HugeIcons.Zap,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.rtk_saved_tokens,
-                                    compressionSavedTokens,
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                    }
-                }
-            }
             MessageQueuePanel(
                 state = messageQueue,
                 onRemove = onRemoveQueuedMessage,
@@ -550,6 +523,9 @@ private fun TextInputRow(
     val settings = LocalSettings.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val filesManager: FilesManager = koinInject()
+    val scope = rememberCoroutineScope()
+    val toaster = LocalToaster.current
+    val longTextConvertFailed = stringResource(R.string.chat_input_long_text_convert_failed)
     val quickMessages = remember(settings.quickMessages, assistant.quickMessageIds) {
         settings.getQuickMessagesOfAssistant(assistant)
     }
@@ -590,9 +566,7 @@ private fun TextInputRow(
         var isFocused by remember { mutableStateOf(false) }
         var isFullScreen by remember { mutableStateOf(false) }
         var completionList by remember { mutableStateOf<ChatCompletionList?>(null) }
-        val receiveContentListener = remember(
-            settings.displaySetting.pasteLongTextAsFile, settings.displaySetting.pasteLongTextThreshold
-        ) {
+        val receiveContentListener = remember(filesManager) {
             ReceiveContentListener { transferableContent ->
                 when {
                     transferableContent.hasMediaType(MediaType.Image) -> {
@@ -609,12 +583,33 @@ private fun TextInputRow(
                         }
                     }
 
-                    settings.displaySetting.pasteLongTextAsFile && transferableContent.hasMediaType(MediaType.Text) -> {
+                    transferableContent.hasMediaType(MediaType.Text) -> {
                         transferableContent.consume { item ->
                             val text = item.text?.toString()
-                            if (text != null && text.length > settings.displaySetting.pasteLongTextThreshold) {
-                                val document = filesManager.createChatTextFile(text)
-                                state.addFiles(listOf(document))
+                            if (text != null && shouldConvertLongTextToFile(text)) {
+                                val token = state.beginLongTextConversion()
+                                val textSnapshot = state.textContent.text.toString()
+                                val contentSnapshot = state.messageContent
+                                // 写文件不能在 UI 回调同步做，挪到 IO；失败时保留原草稿，不覆盖输入
+                                scope.launch {
+                                    val document = runCatching {
+                                        withContext(Dispatchers.IO) { filesManager.createChatTextFile(text) }
+                                    }.getOrNull()
+                                    if (document != null) {
+                                        val accepted = state.acceptLongTextFile(
+                                            token = token,
+                                            textSnapshot = textSnapshot,
+                                            contentSnapshot = contentSnapshot,
+                                            document = document,
+                                            originalText = text,
+                                        )
+                                        if (!accepted) {
+                                            filesManager.deleteChatFiles(listOf(document.url.toUri()))
+                                        }
+                                    } else {
+                                        toaster.show(message = longTextConvertFailed, type = ToastType.Error)
+                                    }
+                                }
                                 true
                             } else {
                                 false

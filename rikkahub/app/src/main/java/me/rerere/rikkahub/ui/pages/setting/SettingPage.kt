@@ -345,6 +345,12 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                         headlineContent = { Text(stringResource(R.string.setting_page_default_model)) },
                     )
                     item(
+                        onClick = { navController.navigate(Screen.SettingLocalModels) },
+                        leadingContent = { CardGroupIcon(HugeIcons.Folder01, containerColor = containerColor, contentColor = contentColor) },
+                        supportingContent = { Text("Operit2 本地模型目录：ModelScope 官方源 + SHA-256 校验") },
+                        headlineContent = { Text("本地模型") },
+                    )
+                    item(
                         onClick = { navController.navigate(Screen.MemorySettings()) },
                         leadingContent = { CardGroupIcon(HugeIcons.Book02, containerColor = containerColor, contentColor = contentColor) },
                         supportingContent = { Text(stringResource(R.string.luzzy_memory_desc)) },

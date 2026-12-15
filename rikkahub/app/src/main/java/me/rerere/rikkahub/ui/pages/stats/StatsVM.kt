@@ -17,7 +17,6 @@ import me.rerere.rikkahub.data.db.dao.SourceUsage
 import me.rerere.rikkahub.data.db.dao.UsageBucket
 import me.rerere.rikkahub.data.db.dao.UsageRecordDAO
 import me.rerere.rikkahub.data.db.dao.UsageTotals
-import me.rerere.rikkahub.data.ai.rtk.RtkStatsStore
 import me.rerere.rikkahub.data.ai.compaction.CompactionStatsStore
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -73,14 +72,11 @@ class StatsVM(
     private val messageNodeDAO: MessageNodeDAO,
     private val usageRecordDAO: UsageRecordDAO,
     private val settingsStore: SettingsStore,
-    private val rtkStatsStore: RtkStatsStore,
     private val compactionStatsStore: CompactionStatsStore,
 ) : ViewModel() {
 
     private val _stats = MutableStateFlow(AppStats())
     val stats = _stats.asStateFlow()
-
-    val rtkStats = rtkStatsStore.stats
 
     val compactionStats = compactionStatsStore.stats
 

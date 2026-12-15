@@ -5,6 +5,11 @@
     "**/.client/**/*",
     ".react-router/types/**/*"
   ],
+  "exclude": [
+    "app-backup-*",
+    "build",
+    "node_modules"
+  ],
   "compilerOptions": {
     "lib": [
       "DOM",

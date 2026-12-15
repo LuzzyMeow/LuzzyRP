@@ -67,7 +67,6 @@ import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.UsageSource
 import me.rerere.rikkahub.data.db.dao.SourceUsage
-import me.rerere.rikkahub.data.ai.rtk.RtkStatsSnapshot
 import me.rerere.rikkahub.data.ai.compaction.CompactionStatsSnapshot
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceButtons
@@ -91,7 +90,6 @@ private const val RANKING_LIMIT = 8
 @Composable
 fun StatsPage(vm: StatsVM = koinViewModel()) {
     val stats by vm.stats.collectAsStateWithLifecycle()
-    val rtkStats by vm.rtkStats.collectAsStateWithLifecycle()
     val compactionStats by vm.compactionStats.collectAsStateWithLifecycle()
     val usage by vm.usage.collectAsStateWithLifecycle()
     val range by vm.range.collectAsStateWithLifecycle()
@@ -137,12 +135,6 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
                 item {
                     StatsGrid(
                         stats = stats,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
-                }
-                item {
-                    RtkStatsCard(
-                        stats = rtkStats,
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
@@ -818,77 +810,6 @@ private fun formatTokens(count: Long): String = when {
     count >= 1_000_000 -> "%.2fM".format(count / 1_000_000.0)
     count >= 1_000 -> "%.1fK".format(count / 1_000.0)
     else -> count.toString()
-}
-
-@Composable
-private fun RtkStatsCard(
-    stats: RtkStatsSnapshot,
-    modifier: Modifier = Modifier,
-) {
-    val ratio = if (stats.beforeBytes > 0) {
-        ((stats.beforeBytes - stats.afterBytes).toFloat() / stats.beforeBytes).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val animatedRatio by animateFloatAsState(
-        targetValue = ratio,
-        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
-        label = "rtk-saved-ratio",
-    )
-    Card(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.stats_page_tool_compression),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "↓ ${stats.savedTokens.toInt()} tok",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Text(
-                text = stringResource(
-                    R.string.stats_page_tool_compression_desc,
-                    stats.compressions,
-                    bytesLabel(stats.beforeBytes),
-                    bytesLabel(stats.afterBytes),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = stringResource(R.string.stats_page_normal_memory_only),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(animatedRatio)
-                        .background(MaterialTheme.colorScheme.primary),
-                )
-            }
-        }
-    }
-}
-
-private fun bytesLabel(value: Long): String = when {
-    value >= 1024L * 1024L -> "%.1f MB".format(value / (1024.0 * 1024.0))
-    value >= 1024L -> "%.1f KB".format(value / 1024.0)
-    else -> "$value B"
 }
 
 @Composable

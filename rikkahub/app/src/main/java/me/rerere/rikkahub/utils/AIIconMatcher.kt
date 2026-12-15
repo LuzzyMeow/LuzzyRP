@@ -8,6 +8,7 @@ fun computeAIIconByName(name: String): String? {
 
     val lowerName = name.lowercase()
     val result = when {
+        PATTERN_LOCAL_MODEL.containsMatchIn(lowerName) -> LOCAL_MODEL_APP_ICON
         PATTERN_OPENAI.containsMatchIn(lowerName) -> "openai.svg"
         PATTERN_GEMINI.containsMatchIn(lowerName) -> "gemini-color.svg"
         PATTERN_GOOGLE.containsMatchIn(lowerName) -> "google-color.svg"
@@ -30,6 +31,7 @@ fun computeAIIconByName(name: String): String? {
         PATTERN_AIHUBMIX.containsMatchIn(lowerName) -> "aihubmix-color.svg"
         PATTERN_NAAPI.containsMatchIn(lowerName) -> "naapi-color.svg"
         PATTERN_STA1N.containsMatchIn(lowerName) -> "sta1n.png"
+        PATTERN_SSLL.containsMatchIn(lowerName) -> "ssll.webp"
         PATTERN_OLLAMA.containsMatchIn(lowerName) -> "ollama.svg"
         PATTERN_GITHUB.containsMatchIn(lowerName) -> "github.svg"
         PATTERN_CLOUDFLARE.containsMatchIn(lowerName) -> "cloudflare-color.svg"
@@ -74,6 +76,10 @@ fun computeAIIconByName(name: String): String? {
 }
 
 private val PATTERN_RIKKAHUB = Regex("rikka|auto")
+private val PATTERN_LOCAL_MODEL = Regex("本地模型|local model|localmodel")
+
+/** 本地模型供应商统一显示应用图标（AIIcon 里特殊处理，不读 assets/icons）。 */
+const val LOCAL_MODEL_APP_ICON = "app_icon"
 private val PATTERN_OPENAI = Regex("(gpt|openai|o\\d)")
 private val PATTERN_GEMINI = Regex("(gemini|nano-banana)")
 private val PATTERN_GOOGLE = Regex("google")
@@ -96,6 +102,7 @@ private val PATTERN_SILLICON_CLOUD = Regex("silicon|硅基")
 private val PATTERN_AIHUBMIX = Regex("aihubmix")
 private val PATTERN_NAAPI = Regex("naapi|钠api|鈉api")
 private val PATTERN_STA1N = Regex("sta1n")
+private val PATTERN_SSLL = Regex("ssll")
 private val PATTERN_OLLAMA = Regex("ollama")
 private val PATTERN_GITHUB = Regex("github")
 private val PATTERN_CLOUDFLARE = Regex("cloudflare")

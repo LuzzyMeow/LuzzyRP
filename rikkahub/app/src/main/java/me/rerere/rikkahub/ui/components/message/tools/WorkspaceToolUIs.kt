@@ -337,7 +337,10 @@ object ShellToolUI : ToolUIRenderer {
         val command = context.arguments.getStringContent("command")?.trim()
             .takeIf { descriptionOf(context) != null && !it.isNullOrEmpty() }
         val combined = remember(content) {
-            listOf(content?.getStringContent("stdout"), content?.getStringContent("stderr"))
+            listOf(
+                content?.getStringContent("stdout")?.withoutRtkCompressionStatus(),
+                content?.getStringContent("stderr")?.withoutRtkCompressionStatus(),
+            )
                 .filterNot { it.isNullOrBlank() }
                 .joinToString("\n")
                 .trim()
@@ -386,21 +389,12 @@ object ShellToolUI : ToolUIRenderer {
         }
         val command = context.arguments.getStringContent("command").orEmpty()
         val cwd = context.arguments.getStringContent("cwd")
-        val stdout = content.getStringContent("stdout").orEmpty()
-        val stderr = content.getStringContent("stderr").orEmpty()
-        val originalPath = content.getStringContent("rtkOriginalPath")
-        val appContext = LocalContext.current
-        var showOriginal by remember(originalPath) { mutableStateOf(false) }
-        var originalText by remember(originalPath) { mutableStateOf<String?>(null) }
-        LaunchedEffect(showOriginal, originalPath) {
-            if (showOriginal && !originalPath.isNullOrBlank() && originalText == null) {
-                originalText = withContext(Dispatchers.IO) {
-                    runCatching {
-                        File(appContext.filesDir, originalPath.removePrefix("/")).readText()
-                    }.getOrNull()
-                }
-            }
-        }
+        val stdout = content.getStringContent("stdout")
+            .orEmpty()
+            .withoutRtkCompressionStatus()
+        val stderr = content.getStringContent("stderr")
+            .orEmpty()
+            .withoutRtkCompressionStatus()
         Column(
             modifier = Modifier
                 .fillMaxHeight(0.8f)
@@ -445,36 +439,6 @@ object ShellToolUI : ToolUIRenderer {
                     language = "plaintext",
                     modifier = Modifier.fillMaxWidth(),
                 )
-            }
-            if (!originalPath.isNullOrBlank()) {
-                TextButton(onClick = { showOriginal = !showOriginal }) {
-                    Text(
-                        stringResource(
-                            if (showOriginal) R.string.tool_ui_hide_original
-                            else R.string.tool_ui_show_original
-                        )
-                    )
-                }
-                AnimatedVisibility(
-                    visible = showOriginal,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
-                    val text = originalText
-                    if (text == null) {
-                        Text(
-                            text = stringResource(R.string.tool_ui_original_missing),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        HighlightCodeBlock(
-                            code = text,
-                            language = "plaintext",
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
             }
         }
     }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="studio_theme">紙墨</string>
+    <string name="luzzy_theme">暖灰</string>
     <string name="studio_no_characters">沒有相符的角色</string>
     <string name="studio_work">工作區</string>
     <string name="studio_empty_history">目前沒有對話記錄。</string>

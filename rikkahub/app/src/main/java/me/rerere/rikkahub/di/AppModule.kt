@@ -8,9 +8,17 @@ import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.ai.ChatRequestFactory
 import me.rerere.rikkahub.data.ai.MemoryFileEmbeddingManager
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
+import me.rerere.rikkahub.data.ai.tools.AgentWorkStore
 import me.rerere.rikkahub.data.ai.rtk.RtkStatsStore
 import me.rerere.rikkahub.data.ai.compaction.CompactionStatsStore
 import me.rerere.rikkahub.data.ai.tools.local.LocalTools
+import me.rerere.rikkahub.data.bilibili.AndroidBilibiliCookieStore
+import me.rerere.rikkahub.data.bilibili.BilibiliCookieStore
+import me.rerere.rikkahub.data.bilibili.BilibiliDataSource
+import me.rerere.rikkahub.data.bilibili.BilibiliHttp
+import me.rerere.rikkahub.data.bilibili.BilibiliRepository
+import me.rerere.rikkahub.data.bilibili.BilibiliWbi
+import me.rerere.rikkahub.data.bilibili.OkHttpBilibiliHttp
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.phoneuse.PhoneUseManager
 import me.rerere.rikkahub.service.BackgroundShellManager
@@ -41,8 +49,16 @@ val appModule = module {
         PhoneUseManager()
     }
 
+    single<BilibiliCookieStore> { AndroidBilibiliCookieStore() }
+
+    single { BilibiliWbi() }
+
+    single<BilibiliHttp> { OkHttpBilibiliHttp(get()) }
+
+    single<BilibiliDataSource> { BilibiliRepository(get(), get(), get()) }
+
     single {
-        LocalTools(get(), get(), get(), get(), get(), get())
+        LocalTools(get(), get(), get(), get(), get(), get(), get())
     }
 
     single {
@@ -120,6 +136,14 @@ val appModule = module {
     }
 
     single {
+        AgentWorkStore(get())
+    }
+
+    single {
+        me.rerere.rikkahub.data.ai.MemoryModeMigration(settingsStore = get(), memoryDao = get())
+    }
+
+    single {
         ChatToolFactory(
             context = get(),
             conversationRepository = get(),
@@ -133,6 +157,7 @@ val appModule = module {
             craftStore = get(),
             craftRunner = get(),
             craftCatalog = get(),
+            agentWorkStore = get(),
         )
     }
 

@@ -234,24 +234,29 @@ class FilesManager(
         Pair(count, size)
     }
 
-    fun createChatTextFile(text: String): UIMessagePart.Document {
+    // 粘贴超长文本时转成 Markdown 文件（供一键还原回输入框）
+    fun createChatTextFile(
+        text: String,
+        displayName: String = "pasted_text.md",
+        mimeType: String = "text/markdown",
+    ): UIMessagePart.Document {
         val dir = context.filesDir.resolve(FileFolders.UPLOAD)
         if (!dir.exists()) {
             dir.mkdirs()
         }
-        val fileName = buildUuidFileName(displayName = "pasted_text.txt", mimeType = "text/plain")
+        val fileName = buildUuidFileName(displayName = displayName, mimeType = mimeType)
         val file = dir.resolve(fileName)
         file.writeText(text)
         trackManagedFile(
             folder = FileFolders.UPLOAD,
             file = file,
-            displayName = "pasted_text.txt",
-            mimeType = "text/plain"
+            displayName = displayName,
+            mimeType = mimeType
         )
         return UIMessagePart.Document(
             url = file.toUri().toString(),
-            fileName = "pasted_text.txt",
-            mime = "text/plain"
+            fileName = displayName,
+            mime = mimeType
         )
     }
 

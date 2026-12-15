@@ -2,6 +2,7 @@ package me.rerere.rikkahub.data.ai.tools.local
 
 import android.content.Context
 import me.rerere.ai.core.Tool
+import me.rerere.rikkahub.data.bilibili.BilibiliDataSource
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.data.files.FilesManager
@@ -17,6 +18,7 @@ class LocalTools(
     private val settingsStore: SettingsStore,
     private val phoneUseManager: PhoneUseManager,
     private val filesManager: FilesManager,
+    private val bilibiliDataSource: BilibiliDataSource,
 ) {
     val javascriptTool by lazy { buildJavascriptTool() }
 
@@ -57,6 +59,17 @@ class LocalTools(
     val rpGrepTool by lazy { buildRpGrepTool(rpGrepContext) }
 
     val rpRandomTool by lazy { buildRpRandomTool() }
+
+    val bilibiliVideoTool by lazy {
+        buildBilibiliVideoTool(bilibiliDataSource) { displayName, mimeType, text ->
+            filesManager.createChatFilesByByteArrays(
+                byteArrays = listOf(text.toByteArray(Charsets.UTF_8)),
+                displayName = displayName,
+                mimeType = mimeType,
+            ).firstOrNull()?.toString()
+                ?: error("无法保存字幕文件")
+        }
+    }
 
     fun getTools(
         options: List<LocalToolOption>,
@@ -102,6 +115,9 @@ class LocalTools(
         }
         if (options.contains(LocalToolOption.RpRandom)) {
             tools.add(rpRandomTool)
+        }
+        if (options.contains(LocalToolOption.BilibiliVideo)) {
+            tools.add(bilibiliVideoTool)
         }
         return tools
     }

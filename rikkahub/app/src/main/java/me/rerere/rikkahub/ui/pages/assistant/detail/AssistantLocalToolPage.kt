@@ -69,9 +69,12 @@ import me.rerere.hugeicons.stroke.SmartPhone01
 import me.rerere.hugeicons.stroke.Sparkles
 import me.rerere.hugeicons.stroke.Tap01
 import me.rerere.hugeicons.stroke.VolumeHigh
+import me.rerere.hugeicons.stroke.Video01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.ai.tools.local.LocalToolOption
+import me.rerere.rikkahub.data.bilibili.BilibiliDataSource
+import me.rerere.rikkahub.data.bilibili.BilibiliLoginState
 import me.rerere.rikkahub.data.craft.compareCraftVersions
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.Assistant
@@ -155,6 +158,7 @@ private fun AssistantLocalToolContent(
     val scope = rememberCoroutineScope()
     val phoneUseManager: PhoneUseManager = koinInject()
     val craftStore: me.rerere.rikkahub.data.craft.CraftStore = koinInject()
+    val bilibiliRepository: BilibiliDataSource = koinInject()
     val craftInstaller: me.rerere.rikkahub.data.craft.CraftInstaller = koinInject()
     val pythonManager: me.rerere.rikkahub.data.craft.PythonRuntimeManager = koinInject()
     val craftState by craftStore.state.collectAsStateWithLifecycle()
@@ -185,6 +189,21 @@ private fun AssistantLocalToolContent(
     var selectedToolGroup by remember { mutableStateOf<String?>(null) }
     var toolSearch by remember { mutableStateOf("") }
     var enableCalendarAfterPermission by remember { mutableStateOf(false) }
+    var bilibiliLogin by remember { mutableStateOf<BilibiliLoginState?>(null) }
+    var checkingBilibiliLogin by remember { mutableStateOf(false) }
+
+    fun refreshBilibiliLogin() {
+        scope.launch {
+            checkingBilibiliLogin = true
+            bilibiliLogin = bilibiliRepository.loginState()
+            checkingBilibiliLogin = false
+        }
+    }
+
+    LifecycleResumeEffect(Unit) {
+        refreshBilibiliLogin()
+        onPauseOrDispose {}
+    }
 
     val calendarPermissionState = rememberPermissionState(
         permissions = setOf(
@@ -434,6 +453,7 @@ private fun AssistantLocalToolContent(
                     null to stringResource(R.string.assistant_tools_all),
                     "Strategy" to stringResource(R.string.assistant_page_tool_strategy_title),
                     "Search" to stringResource(R.string.assistant_detail_web_search),
+                    "Media" to stringResource(R.string.assistant_page_tool_group_media),
                     "Code" to stringResource(R.string.assistant_page_tool_group_code),
                     "Craft" to stringResource(R.string.craft_section_title),
                     "RP" to stringResource(R.string.assistant_page_tool_group_rp),
@@ -462,6 +482,10 @@ private fun AssistantLocalToolContent(
         val showSkills = groupAllowed("Extensions") && skills.any { it.name in assistant.enabledSkills && matches(it.name, it.description) }
         val showStrategy = groupAllowed("Strategy") && matches(stringResource(R.string.assistant_page_tool_strategy_title), stringResource(R.string.assistant_page_tool_strategy_desc))
         val showSearch = groupAllowed("Search") && matches(stringResource(R.string.assistant_detail_web_search), stringResource(R.string.assistant_detail_search_desc, settings.searchServices.getOrNull(settings.searchServiceSelected)?.displayName ?: ""))
+        val showBilibili = groupAllowed("Media") && matches(
+            stringResource(R.string.assistant_page_local_tools_bilibili_title),
+            stringResource(R.string.assistant_page_local_tools_bilibili_desc),
+        )
         val showWebSearch = showSearch
         val showCode = groupAllowed("Code") && codeMatches.isNotEmpty()
         val showCraft = groupAllowed("Craft") && craftMatches.isNotEmpty()
@@ -473,7 +497,7 @@ private fun AssistantLocalToolContent(
             matches(title, null)
         }.toSet()
         val showRp = groupAllowed("RP") && rpMatches.isNotEmpty()
-        val anyResults = showStrategy || showSearch || showCode || showCraft || showRp ||
+        val anyResults = showStrategy || showSearch || showBilibili || showCode || showCraft || showRp ||
             showPresets || showLorebooks || showQuickMessages || showSkills
         if ((searchFilter.isNotBlank() || selectedToolGroup != null) && !anyResults) {
             Text(
@@ -549,6 +573,39 @@ private fun AssistantLocalToolContent(
                 },
                 leadingContent = { CardGroupIcon(HugeIcons.GlobalSearch) },
             )
+            }
+        }
+
+        if (showBilibili) {
+            ToolCatalogSection(
+                icon = HugeIcons.Video01,
+                title = stringResource(R.string.assistant_page_local_tools_bilibili_title),
+                summary = stringResource(R.string.assistant_page_local_tools_bilibili_desc),
+            ) {
+                Column {
+                    ToolSwitchRow(
+                        icon = HugeIcons.Video01,
+                        title = stringResource(R.string.assistant_page_local_tools_bilibili_title),
+                        checked = LocalToolOption.BilibiliVideo in assistant.localTools,
+                        enabled = true,
+                        onCheckedChange = { toggleLocalTool(LocalToolOption.BilibiliVideo, it) },
+                        dividerBefore = false,
+                        description = {
+                            Text(stringResource(R.string.assistant_page_local_tools_bilibili_desc))
+                        },
+                    )
+                    BilibiliLoginRow(
+                        loginState = bilibiliLogin,
+                        checking = checkingBilibiliLogin,
+                        onLogin = { navController.navigate(Screen.BilibiliLogin) },
+                        onLogout = {
+                            scope.launch {
+                                bilibiliRepository.logout()
+                                refreshBilibiliLogin()
+                            }
+                        },
+                    )
+                }
             }
         }
 
@@ -935,6 +992,57 @@ private fun AssistantLocalToolContent(
                 onInstall = { installCraft(it) },
                 onUninstall = { uninstallCraft(it) },
                 onDismiss = { craftAppSheetId = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BilibiliLoginRow(
+    loginState: BilibiliLoginState?,
+    checking: Boolean,
+    onLogin: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    ToolRowDivider()
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        CardGroupIcon(
+            icon = HugeIcons.Video01,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = when {
+                    checking -> stringResource(R.string.assistant_page_local_tools_bilibili_checking)
+                    loginState?.loggedIn == true ->
+                        stringResource(
+                            R.string.assistant_page_local_tools_bilibili_logged_in,
+                            loginState.userName.orEmpty(),
+                        )
+                    loginState?.error != null ->
+                        stringResource(R.string.assistant_page_local_tools_bilibili_check_failed)
+                    else -> stringResource(R.string.assistant_page_local_tools_bilibili_logged_out)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        TextButton(
+            enabled = !checking,
+            onClick = if (loginState?.loggedIn == true) onLogout else onLogin,
+        ) {
+            Text(
+                stringResource(
+                    if (loginState?.loggedIn == true) {
+                        R.string.assistant_page_local_tools_bilibili_logout
+                    } else {
+                        R.string.assistant_page_local_tools_bilibili_login
+                    },
+                ),
             )
         }
     }

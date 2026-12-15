@@ -2,6 +2,7 @@ package me.rerere.ai.provider.providers.openai
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
@@ -19,13 +20,22 @@ import me.rerere.ai.provider.EmbeddingGenerationParams
 import me.rerere.ai.provider.EmbeddingGenerationResult
 import me.rerere.ai.provider.ImageEditParams
 import me.rerere.ai.provider.ImageGenerationParams
+import me.rerere.ai.provider.BuiltInTools
+import me.rerere.ai.provider.supportsBuiltInTool
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.Provider
+import me.rerere.ai.provider.ProviderKeyEntry
+import me.rerere.ai.provider.ProviderKeyRuntime
+import me.rerere.ai.provider.ProviderProtocol
 import me.rerere.ai.provider.ProviderQuota
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.provider.TextGenerationResult
 import me.rerere.ai.provider.runQuotaQuery
+import me.rerere.ai.provider.providers.claude.ClaudeProvider
+import me.rerere.ai.provider.providers.google.GoogleProvider
+import me.rerere.ai.core.TokenUsage
+import me.rerere.ai.core.merge
 import me.rerere.ai.ui.ImageGenerationItem
 import me.rerere.ai.ui.StreamChunk
 import me.rerere.ai.ui.UIMessage
@@ -51,16 +61,19 @@ private const val TAG = "OpenAIProvider"
 
 class OpenAIProvider(
     private val client: OkHttpClient,
-    context: Context? = null
+    context: Context? = null,
+    private val keyRuntime: ProviderKeyRuntime? = null,
 ) : Provider<ProviderSetting.OpenAI> {
     private val keyRoulette = if (context != null) KeyRoulette.lru(context) else KeyRoulette.default()
 
     private val chatCompletionsAPI = ChatCompletionsAPI(client = client, keyRoulette = keyRoulette)
     private val responseAPI = ResponseAPI(client = client, keyRoulette = keyRoulette)
+    private val claudeProvider = ClaudeProvider(client, context)
+    private val googleProvider = GoogleProvider(client, context)
 
     override suspend fun listModels(providerSetting: ProviderSetting.OpenAI): List<Model> =
         withContext(Dispatchers.IO) {
-            val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+            val key = auxiliaryKey(providerSetting)
             val request = Request.Builder()
                 .url("${providerSetting.baseUrl}/models")
                 .headers(providerSetting.mergeCustomHeaders())
@@ -90,42 +103,235 @@ class OpenAIProvider(
 
     override suspend fun getQuota(providerSetting: ProviderSetting.OpenAI): ProviderQuota? =
         client.runQuotaQuery(providerSetting) {
-            keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+            auxiliaryKey(providerSetting)
         }
 
     override suspend fun streamText(
         providerSetting: ProviderSetting.OpenAI,
         messages: List<UIMessage>,
         params: TextGenerationParams
-    ): Flow<StreamChunk> = if (providerSetting.useResponseApi) {
-        responseAPI.streamText(
-            providerSetting = providerSetting,
-            messages = messages,
-            params = params
-        )
-    } else {
-        chatCompletionsAPI.streamText(
-            providerSetting = providerSetting,
-            messages = messages,
-            params = params
-        )
+    ): Flow<StreamChunk> {
+        val requiredTools = params.model.tools
+        if (providerSetting.keyEntries.isEmpty()) {
+            val legacyProtocol = if (providerSetting.useResponseApi) ProviderProtocol.OPENAI_RESPONSES else ProviderProtocol.OPENAI_CHAT
+            requireBuiltInToolsSupported(legacyProtocol, requiredTools)
+            return legacyStreamText(providerSetting, messages, params)
+        }
+        val entries = providerSetting.eligibleKeyEntries(requiredTools)
+        require(entries.isNotEmpty()) { noEligibleKeyMessage(requiredTools) }
+        val runtime = requireNotNull(keyRuntime) {
+            "Multi-key provider requires ProviderKeyRuntime"
+        }
+        return flow {
+            val lease = runtime.acquire(providerSetting.id, entries)
+            var usage: TokenUsage? = null
+            try {
+                dispatchStreamText(providerSetting, lease.entry, messages, params).collect { chunk ->
+                    if (chunk is StreamChunk.Usage) usage = usage.merge(chunk.usage)
+                    emit(chunk)
+                }
+            } finally {
+                lease.close()
+                usage?.let {
+                    withContext(NonCancellable) {
+                        runCatching {
+                            runtime.record(
+                                providerId = providerSetting.id,
+                                entry = lease.entry,
+                                baseUrl = providerSetting.baseUrl,
+                                modelId = params.model.modelId,
+                                usage = it,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     override suspend fun generateText(
         providerSetting: ProviderSetting.OpenAI,
         messages: List<UIMessage>,
         params: TextGenerationParams
-    ): TextGenerationResult = if (providerSetting.useResponseApi) {
-        responseAPI.generateText(
-            providerSetting = providerSetting,
-            messages = messages,
-            params = params
-        )
+    ): TextGenerationResult {
+        val requiredTools = params.model.tools
+        if (providerSetting.keyEntries.isEmpty()) {
+            val legacyProtocol = if (providerSetting.useResponseApi) ProviderProtocol.OPENAI_RESPONSES else ProviderProtocol.OPENAI_CHAT
+            requireBuiltInToolsSupported(legacyProtocol, requiredTools)
+            return legacyGenerateText(providerSetting, messages, params)
+        }
+        val entries = providerSetting.eligibleKeyEntries(requiredTools)
+        require(entries.isNotEmpty()) { noEligibleKeyMessage(requiredTools) }
+        val runtime = requireNotNull(keyRuntime) {
+            "Multi-key provider requires ProviderKeyRuntime"
+        }
+        val lease = runtime.acquire(providerSetting.id, entries)
+        val result = try {
+            dispatchGenerateText(providerSetting, lease.entry, messages, params)
+        } finally {
+            lease.close()
+        }
+        result.usage?.let {
+            withContext(NonCancellable) {
+                runCatching {
+                    runtime.record(
+                        providerId = providerSetting.id,
+                        entry = lease.entry,
+                        baseUrl = providerSetting.baseUrl,
+                        modelId = params.model.modelId,
+                        usage = it,
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    private fun ProviderSetting.OpenAI.activeKeyEntries(): List<ProviderKeyEntry> =
+        keyEntries.filter { it.enabled && it.key.isNotBlank() }
+
+    /** 按每个协议实际支持的 BuiltInTools 交集筛选 Key；请求多个工具时 Key 必须支持全部。 */
+    private fun ProviderSetting.OpenAI.eligibleKeyEntries(requiredTools: Set<BuiltInTools>): List<ProviderKeyEntry> =
+        activeKeyEntries().filter { entry -> requiredTools.all { entry.protocol.supportsBuiltInTool(it) } }
+
+    private fun requireBuiltInToolsSupported(protocol: ProviderProtocol, tools: Set<BuiltInTools>) {
+        if (tools.isEmpty()) return
+        val unsupported = tools.filter { !protocol.supportsBuiltInTool(it) }
+        require(unsupported.isEmpty()) {
+            "Protocol $protocol does not support built-in tools: ${unsupported.joinToString { it.toString() }}"
+        }
+    }
+
+    private fun noEligibleKeyMessage(requiredTools: Set<BuiltInTools>): String =
+        if (requiredTools.isEmpty()) "No enabled API keys"
+        else "No enabled API key supports the requested built-in tools: ${requiredTools.joinToString { it.toString() }}"
+
+    private fun ProviderSetting.OpenAI.preferredKeyEntry(): ProviderKeyEntry? =
+        activeKeyEntries().firstOrNull { it.protocol == ProviderProtocol.OPENAI_CHAT }
+            ?: activeKeyEntries().firstOrNull()
+
+    private fun auxiliaryKey(providerSetting: ProviderSetting.OpenAI): String =
+        if (providerSetting.keyEntries.isEmpty()) {
+            keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+        } else {
+            providerSetting.preferredKeyEntry()?.key ?: error("No enabled API keys")
+        }
+
+    private suspend fun legacyStreamText(
+        providerSetting: ProviderSetting.OpenAI,
+        messages: List<UIMessage>,
+        params: TextGenerationParams,
+    ): Flow<StreamChunk> = if (providerSetting.useResponseApi) {
+        responseAPI.streamText(providerSetting, messages, params)
     } else {
-        chatCompletionsAPI.generateText(
-            providerSetting = providerSetting,
+        chatCompletionsAPI.streamText(providerSetting, messages, params)
+    }
+
+    private suspend fun legacyGenerateText(
+        providerSetting: ProviderSetting.OpenAI,
+        messages: List<UIMessage>,
+        params: TextGenerationParams,
+    ): TextGenerationResult = if (providerSetting.useResponseApi) {
+        responseAPI.generateText(providerSetting, messages, params)
+    } else {
+        chatCompletionsAPI.generateText(providerSetting, messages, params)
+    }
+
+    private suspend fun dispatchStreamText(
+        providerSetting: ProviderSetting.OpenAI,
+        entry: ProviderKeyEntry,
+        messages: List<UIMessage>,
+        params: TextGenerationParams,
+    ): Flow<StreamChunk> = when (entry.protocol) {
+        ProviderProtocol.OPENAI_CHAT -> chatCompletionsAPI.streamText(
+            providerSetting = providerSetting.copy(apiKey = entry.key, useResponseApi = false),
             messages = messages,
-            params = params
+            params = params,
+        )
+
+        ProviderProtocol.OPENAI_RESPONSES -> responseAPI.streamText(
+            providerSetting = providerSetting.copy(apiKey = entry.key, useResponseApi = true),
+            messages = messages,
+            params = params,
+        )
+
+        ProviderProtocol.ANTHROPIC -> claudeProvider.streamText(
+            providerSetting = providerSetting.toClaudeSetting(entry.key),
+            messages = messages,
+            params = params,
+        )
+
+        ProviderProtocol.GEMINI -> googleProvider.streamText(
+            providerSetting = providerSetting.toGoogleSetting(entry.key),
+            messages = messages,
+            params = params,
+        )
+    }
+
+    private suspend fun dispatchGenerateText(
+        providerSetting: ProviderSetting.OpenAI,
+        entry: ProviderKeyEntry,
+        messages: List<UIMessage>,
+        params: TextGenerationParams,
+    ): TextGenerationResult = when (entry.protocol) {
+        ProviderProtocol.OPENAI_CHAT -> chatCompletionsAPI.generateText(
+            providerSetting = providerSetting.copy(apiKey = entry.key, useResponseApi = false),
+            messages = messages,
+            params = params,
+        )
+
+        ProviderProtocol.OPENAI_RESPONSES -> responseAPI.generateText(
+            providerSetting = providerSetting.copy(apiKey = entry.key, useResponseApi = true),
+            messages = messages,
+            params = params,
+        )
+
+        ProviderProtocol.ANTHROPIC -> claudeProvider.generateText(
+            providerSetting = providerSetting.toClaudeSetting(entry.key),
+            messages = messages,
+            params = params,
+        )
+
+        ProviderProtocol.GEMINI -> googleProvider.generateText(
+            providerSetting = providerSetting.toGoogleSetting(entry.key),
+            messages = messages,
+            params = params,
+        )
+    }
+
+    private fun ProviderSetting.OpenAI.toClaudeSetting(key: String): ProviderSetting.Claude {
+        val base = baseUrl.trimEnd('/')
+        val anthropicBaseUrl = when {
+            base.endsWith("/v1beta") -> base.removeSuffix("/v1beta") + "/v1"
+            base.endsWith("/v1") -> base
+            else -> "$base/v1"
+        }
+        return ProviderSetting.Claude(
+            id = id,
+            enabled = enabled,
+            name = name,
+            models = models,
+            customHeaders = customHeaders,
+            apiKey = key,
+            baseUrl = anthropicBaseUrl,
+        )
+    }
+
+    private fun ProviderSetting.OpenAI.toGoogleSetting(key: String): ProviderSetting.Google {
+        val base = baseUrl.trimEnd('/')
+        val root = when {
+            base.endsWith("/v1beta") -> base.removeSuffix("/v1beta")
+            base.endsWith("/v1") -> base.removeSuffix("/v1")
+            else -> base
+        }
+        return ProviderSetting.Google(
+            id = id,
+            enabled = enabled,
+            name = name,
+            models = models,
+            customHeaders = customHeaders,
+            apiKey = key,
+            baseUrl = "$root/v1beta",
         )
     }
 
@@ -135,7 +341,7 @@ class OpenAIProvider(
     ): EmbeddingGenerationResult = withContext(Dispatchers.IO) {
         require(params.input.isNotEmpty()) { "Embedding input cannot be empty" }
 
-        val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+        val key = auxiliaryKey(providerSetting)
         val requestBody = json.encodeToString(
             buildJsonObject {
                 put("model", params.model.modelId)
@@ -188,7 +394,7 @@ class OpenAIProvider(
             "Expected OpenAI provider setting"
         }
 
-        val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+        val key = auxiliaryKey(providerSetting)
 
         val requestBody = json.encodeToString(
             buildJsonObject {
@@ -241,7 +447,7 @@ class OpenAIProvider(
             "At least one image is required"
         }
 
-        val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+        val key = auxiliaryKey(providerSetting)
 
         // OpenRouter 没有 /images/edits，参考图通过图像生成接口的 input_references 传入
         if (providerSetting.baseUrl.toHttpUrlOrNull()?.host?.lowercase() == "openrouter.ai") {

@@ -6,6 +6,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -21,6 +22,7 @@ import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.provider.TextGenerationResult
 import me.rerere.ai.ui.StreamChunk
+import me.rerere.ai.ui.ServerToolStatus
 import me.rerere.ai.ui.ToolApprovalState
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
@@ -607,6 +609,56 @@ class AgentLoopTest {
 
         assertEquals(0, noticeHooks.calls)
         assertTrue(message.parts.none { it is UIMessagePart.Notice })
+    }
+
+    @Test
+    fun finishOnlyStreamIsEmptyResponseFailure() = runTest {
+        provider.stream { finish() }
+
+        val events = mutableListOf<AgentEvent>()
+        val error = runCatching { runAgent(request(), hooks).onEach { events += it }.toList() }.exceptionOrNull()
+
+        assertTrue(error is IllegalStateException)
+        assertTrue(error?.message?.contains("Empty model response") == true)
+        assertTrue(events.none { it is AgentEvent.MessageUpdated })
+    }
+
+    @Test
+    fun emptyEventStreamIsEmptyResponseFailure() = runTest {
+        provider.stream { }
+
+        val events = mutableListOf<AgentEvent>()
+        val error = runCatching { runAgent(request(), hooks).onEach { events += it }.toList() }.exceptionOrNull()
+
+        assertTrue(error is IllegalStateException)
+        assertTrue(error?.message?.contains("Empty model response") == true)
+        assertTrue(events.none { it is AgentEvent.MessageUpdated })
+    }
+
+    @Test
+    fun completedServerToolOnlyIsVisibleContent() = runTest {
+        provider.stream {
+            emit(StreamChunk.ServerToolStart("st-1", "web_search"))
+            emit(StreamChunk.ServerToolEnd("st-1", status = ServerToolStatus.COMPLETED))
+            finish()
+        }
+
+        val finished = runToEnd().finished()
+
+        assertEquals(AgentFinishReason.Completed, finished.reason)
+        assertTrue(finished.message.parts.any { it is UIMessagePart.ServerTool })
+    }
+
+    @Test
+    fun inProgressServerToolOnlyIsEmptyResponseFailure() = runTest {
+        provider.stream {
+            emit(StreamChunk.ServerToolStart("st-1", "web_search"))
+            finish()
+        }
+
+        val error = runCatching { runToEnd() }.exceptionOrNull()
+
+        assertTrue(error is IllegalStateException)
     }
 }
 

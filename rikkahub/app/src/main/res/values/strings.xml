@@ -2036,4 +2036,5 @@
   <string name="ui_script_regex_type_editoutput">Edit output</string>
   <string name="ui_script_regex_type_editprocess">Edit process</string>
   <string name="ui_script_regex_type_editdisplay">Edit display</string>
+    <string name="assistant_page_local_tools_bilibili_locked">Bilibili is always enabled for Luxi, the default assistant.</string>
 </resources>

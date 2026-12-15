@@ -2038,4 +2038,5 @@ mDNS 地址：使用 .local 主机名，同一网络中的其他设备可通过�
   <string name="ui_script_regex_type_editoutput">修改输出</string>
   <string name="ui_script_regex_type_editprocess">修改处理</string>
   <string name="ui_script_regex_type_editdisplay">修改显示</string>
+    <string name="assistant_page_local_tools_bilibili_locked">鹿溪默认助手固定开启 B站视频工具，无法关闭。</string>
 </resources>

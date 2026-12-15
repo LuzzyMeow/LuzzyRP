@@ -20,6 +20,7 @@ import me.rerere.rikkahub.data.ai.tools.local.craftAppId
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.data.model.effectiveLocalTools
 import me.rerere.rikkahub.data.model.AssistantMemoryMode
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.MemoryRepository
@@ -98,7 +99,7 @@ class ChatToolFactory(
             }
             addAll(
                 localTools.getTools(
-                    assistant.localTools,
+                    assistant.effectiveLocalTools,
                     userName = settings.displaySetting.userNickname,
                     characterName = assistant.name,
                     rpGrepResultCount = assistant.rpGrepResultCount,

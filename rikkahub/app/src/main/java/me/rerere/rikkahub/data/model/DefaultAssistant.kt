@@ -56,7 +56,7 @@ object DefaultAssistant {
         timeReminderIntervalMinutes = 1,
         enableWebSearch = true,
         toolCallStrategy = ToolChoiceMode.AUTO,
-        localTools = ALL_LOCAL_TOOL_OPTIONS + CRAFT_TOOL_OPTIONS,
+        localTools = ALL_LOCAL_TOOL_OPTIONS + CRAFT_TOOL_OPTIONS + LocalToolOption.BilibiliVideo,
         modeInjectionIds = emptySet(),
         lorebookIds = emptySet(),
         useGradientBackground = false,
@@ -79,6 +79,7 @@ object DefaultAssistant {
             else -> null
         }
         val newSkills = builtinSkillNames - assistant.builtInSkillsSeen
+        val fixedTools = if (assistant.id == id) listOf(LocalToolOption.BilibiliVideo) else emptyList()
         return assistant.copy(
             name = NAME,
             avatar = avatarUrl.takeIf { it.isNotBlank() }?.let { Avatar.Image(it) } ?: assistant.avatar,
@@ -94,9 +95,9 @@ object DefaultAssistant {
             timeReminderIntervalMinutes = 1,
             toolCallStrategy = ToolChoiceMode.AUTO,
             localTools = if (phoneUseSupported) {
-                (ALL_LOCAL_TOOL_OPTIONS + CRAFT_TOOL_OPTIONS + assistant.localTools).distinct()
+                (ALL_LOCAL_TOOL_OPTIONS + CRAFT_TOOL_OPTIONS + assistant.localTools + fixedTools).distinct()
             } else {
-                (ALL_LOCAL_TOOL_OPTIONS + CRAFT_TOOL_OPTIONS + assistant.localTools)
+                (ALL_LOCAL_TOOL_OPTIONS + CRAFT_TOOL_OPTIONS + assistant.localTools + fixedTools)
                     .filterNot { it == LocalToolOption.PhoneUse }
                     .distinct()
             },

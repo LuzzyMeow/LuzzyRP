@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.ui.toast.ToastType
 import kotlin.uuid.Uuid
 import me.rerere.ai.provider.ProviderSetting
+import me.rerere.ai.provider.ProviderBackend
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.refreshLocalProviderModels
@@ -121,18 +122,17 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
     val lazyListState = rememberLazyListState()
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
         val newProviders = settings.providers.toMutableList().apply {
-            add(to.index, removeAt(from.index))
+            val fromIndex = indexOfFirst { it.id == from.key }
+            val toIndex = indexOfFirst { it.id == to.key }
+            if (fromIndex >= 0 && toIndex >= 0) add(toIndex, removeAt(fromIndex))
         }
         vm.updateSettings { it.copy(providers = newProviders) }
     }
 
     val filteredProviders = remember(settings.providers, searchQuery) {
-        if (searchQuery.isBlank()) {
-            settings.providers
-        } else {
-            settings.providers.filter { provider ->
-                provider.name.contains(searchQuery, ignoreCase = true)
-            }
+        settings.providers.filter { provider ->
+            (provider as? ProviderSetting.OpenAI)?.backend != ProviderBackend.LOCAL_LLAMA_CPP &&
+                (searchQuery.isBlank() || provider.name.contains(searchQuery, ignoreCase = true))
         }
     }
 
@@ -148,6 +148,7 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
     }
 
     fun addProvider(provider: ProviderSetting) {
+        if ((provider as? ProviderSetting.OpenAI)?.backend == ProviderBackend.LOCAL_LLAMA_CPP) return
         // 搜索词可能把新提供商过滤掉
         searchQuery = ""
         pendingScrollId = provider.id.toString()
@@ -314,7 +315,7 @@ private fun RecommendProviderButton(
                         modifier = Modifier.padding(bottom = 4.dp)
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                        RECOMMENDED_PROVIDERS.fastForEachIndexed { index, provider ->
+                        RECOMMENDED_PROVIDERS.filter { (it as? ProviderSetting.OpenAI)?.backend != ProviderBackend.LOCAL_LLAMA_CPP }.fastForEachIndexed { index, provider ->
                             RecommendProviderItem(
                                 provider = provider,
                                 added = provider.id in addedIds,

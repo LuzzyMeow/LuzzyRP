@@ -117,6 +117,12 @@ internal fun Settings.withBuiltInDefaults(phoneUseSupported: Boolean = PhoneUseM
             else -> assistant
         }
     }.map { assistant ->
+        if (assistant.id == DefaultAssistant.id) {
+            assistant.copy(localTools = (assistant.localTools + LocalToolOption.BilibiliVideo).distinct())
+        } else {
+            assistant
+        }
+    }.map { assistant ->
         if (assistant.isBuiltIn && !phoneUseSupported) {
             assistant.copy(localTools = assistant.localTools - LocalToolOption.PhoneUse)
         } else {

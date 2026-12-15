@@ -48,8 +48,27 @@ private const val IF_VERSION_DESCRIPTION =
 fun buildMemoryTools(
     repository: MemoryRepository,
     assistantId: String,
+    maxNewFactLines: Int? = null,
     onConversationWrite: suspend (String, String, String, List<MemoryFactEvidence>) -> Unit = { _, _, _, _ -> },
-): List<Tool> = listOf(
+): List<Tool> {
+    var remainingNewFactLines = maxNewFactLines
+    fun budget(content: String, existing: String): String {
+        val remaining = remainingNewFactLines ?: return content
+        val seen = memoryFactLines(existing).mapTo(mutableSetOf(), ::normalizeFact)
+        var added = 0
+        val kept = content.lineSequence().filter { line ->
+            if (!line.trim().matches(Regex("^[-*+]\\s+\\[stated]\\s+.+$", RegexOption.IGNORE_CASE))) return@filter true
+            val key = normalizeFact(line)
+            if (!seen.add(key)) return@filter false
+            if (added >= remaining) return@filter false
+            added++
+            true
+        }.toList()
+        remainingNewFactLines = remaining - added
+        return kept.joinToString("\n").trimEnd()
+    }
+
+    return listOf(
     Tool(
         name = MemoryToolNames.READ,
         description = "Read one or more memory files. Returns each file's content and version.",
@@ -112,8 +131,8 @@ fun buildMemoryTools(
         },
         execute = { args ->
             val path = args.string("path")
-            val content = args.string("content")
             val previousContent = repository.getFile(assistantId, path)?.content.orEmpty()
+            val content = budget(args.string("content"), previousContent)
             val result = guarded(content) {
                 repository.writeFile(assistantId, path, content, args.string("if_version"))
             }
@@ -151,8 +170,14 @@ fun buildMemoryTools(
             val path = args.string("path")
             val newStr = args.string("new_str")
             val previousContent = repository.getFile(assistantId, path)?.content.orEmpty()
-            val result = guarded(newStr) {
-                repository.replaceInFile(assistantId, path, args.string("old_str"), newStr, args.string("if_version"))
+            val oldStr = args.string("old_str")
+            val current = previousContent.replace(oldStr, newStr)
+            val limited = budget(current, previousContent)
+            val prefix = previousContent.substringBefore(oldStr)
+            val suffix = previousContent.substringAfter(oldStr)
+            val limitedNewStr = limited.removePrefix(prefix).removeSuffix(suffix)
+            val result = guarded(limitedNewStr) {
+                repository.replaceInFile(assistantId, path, oldStr, limitedNewStr, args.string("if_version"))
             }
             if (result is MemoryWriteResult.Success && result.file != null) {
                 val newFacts = memoryFactLines(result.file.content) - memoryFactLines(previousContent)
@@ -182,9 +207,11 @@ fun buildMemoryTools(
         },
         execute = { args ->
             val path = args.string("path")
-            val content = args.string("content")
-            if (content.isBlank()) error("content must not be blank")
+            val requestedContent = args.string("content")
+            if (requestedContent.isBlank()) error("content must not be blank")
             val previousContent = repository.getFile(assistantId, path)?.content.orEmpty()
+            val content = budget(requestedContent, previousContent)
+            if (content.isBlank()) error("No new fact lines remain in this consolidation run")
             val result = guarded(content) {
                 repository.appendToFile(assistantId, path, content, args.string("if_version"))
             }
@@ -243,7 +270,13 @@ fun buildMemoryTools(
             }
         }
     ),
-)
+    )
+}
+
+internal fun normalizeFact(line: String): String = line.trim()
+    .replace(Regex("^[-*+]\\s+\\[stated]\\s+", RegexOption.IGNORE_CASE), "")
+    .replace(Regex("\\s+"), " ")
+    .lowercase()
 
 /** 这次工具调用成功改动的记忆文件路径；不是写工具、还没执行或写入被拒绝时返回 null */
 fun UIMessagePart.Tool.memoryWritePath(): String? {

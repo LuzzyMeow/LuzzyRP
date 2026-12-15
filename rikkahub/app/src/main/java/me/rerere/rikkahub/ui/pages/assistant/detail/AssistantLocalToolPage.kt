@@ -72,6 +72,7 @@ import me.rerere.hugeicons.stroke.VolumeHigh
 import me.rerere.hugeicons.stroke.Video01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.data.model.DefaultAssistant
 import me.rerere.rikkahub.data.ai.tools.local.LocalToolOption
 import me.rerere.rikkahub.data.bilibili.BilibiliDataSource
 import me.rerere.rikkahub.data.bilibili.BilibiliLoginState
@@ -239,6 +240,7 @@ private fun AssistantLocalToolContent(
     )
 
     fun toggleLocalTool(option: LocalToolOption, enabled: Boolean) {
+        if (assistant.id == DefaultAssistant.id && option == LocalToolOption.BilibiliVideo && !enabled) return
         // 没有悬浮窗就看不到 AI 在做什么、也不方便随时停下，先去把它打开，这次不开启工具
         if (enabled && option == LocalToolOption.PhoneUse &&
             !isFloatingChatWindowOn(context, settingsStore.settingsFlow.value)
@@ -273,6 +275,7 @@ private fun AssistantLocalToolContent(
     }
 
     fun setLocalTool(option: LocalToolOption, enabled: Boolean) {
+        if (assistant.id == DefaultAssistant.id && option == LocalToolOption.BilibiliVideo && !enabled) return
         onUpdate(
             assistant.copy(
                 localTools = if (enabled) {
@@ -586,12 +589,16 @@ private fun AssistantLocalToolContent(
                     ToolSwitchRow(
                         icon = HugeIcons.Video01,
                         title = stringResource(R.string.assistant_page_local_tools_bilibili_title),
-                        checked = LocalToolOption.BilibiliVideo in assistant.localTools,
-                        enabled = true,
+                        checked = assistant.id == DefaultAssistant.id || LocalToolOption.BilibiliVideo in assistant.localTools,
+                        enabled = assistant.id != DefaultAssistant.id,
                         onCheckedChange = { toggleLocalTool(LocalToolOption.BilibiliVideo, it) },
                         dividerBefore = false,
                         description = {
-                            Text(stringResource(R.string.assistant_page_local_tools_bilibili_desc))
+                            Text(if (assistant.id == DefaultAssistant.id) {
+                                stringResource(R.string.assistant_page_local_tools_bilibili_locked)
+                            } else {
+                                stringResource(R.string.assistant_page_local_tools_bilibili_desc)
+                            })
                         },
                     )
                     BilibiliLoginRow(

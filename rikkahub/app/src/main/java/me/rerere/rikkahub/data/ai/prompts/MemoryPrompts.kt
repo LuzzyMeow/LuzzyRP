@@ -123,6 +123,7 @@ private val MEMORY_CONSOLIDATION_WORKFLOW = """
     ## Workflow
 
     1. List the facts the user stated in <new_turns> that pass the [stated] test and the staleness test. Extract only from what the user said; what the assistant said only helps you understand what the user was responding to. <recent_context> is for understanding only.
+       Actively check for stable preferences (record response preferences as well as recurring likes/dislikes), personal facts, important relationships, and long-term plans. Keep an explicitly stated durable item after one clear mention; for a preference or plan whose duration is unclear, wait until it recurs. Ignore one-off questions, short-term arrangements, assistant inferences, and external information.
     2. Drop anything the memory store already has (a rephrasing counts as already there).
     3. Group the rest by target file: one write operation per file; sensitive facts get their own operation, last.
     4. For existing files: memory_read first, then memory_str_replace or memory_append. For new files: memory_write with if_version="new". The version attribute on profile and preferences can be passed as if_version directly.
@@ -135,6 +136,7 @@ private val MEMORY_CONSOLIDATION_WORKFLOW = """
     - conversation_search looks through the user's earlier conversations. Use it to check whether a taste or hobby came up before (see Calibration), not to mine old conversations for more facts.
 
     Most runs should produce zero to two records, often zero. If nothing is worth recording, finish without calling any tool.
+    When a turn contains several independent durable facts, write them together in one operation per target file. Keep each run to at most 8 new fact lines across all files, prioritizing the clearest durable items. Before writing, compare normalized fact lines and their meaning with current files to avoid duplicates. This guidance is sent only to the background consolidation request and adds no tokens to each ordinary chat turn.
     Better to miss one uncertain fact than to record one inference.
     When done, output a one-line summary (what you wrote, or "none") and nothing else.
 """.trimIndent()

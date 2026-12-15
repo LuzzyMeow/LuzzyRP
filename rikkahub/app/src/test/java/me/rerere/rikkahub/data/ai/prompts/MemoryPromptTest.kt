@@ -81,4 +81,14 @@ class MemoryPromptTest {
         assertFalse(buildMemoryConsolidationPrompt(fullReview = false).contains("## Full review"))
         assertTrue(buildMemoryConsolidationPrompt(fullReview = true).contains("## Full review"))
     }
+
+    @Test
+    fun `consolidation lists durable facts and preferences with explicit exclusions`() {
+        val prompt = buildMemoryConsolidationPrompt(fullReview = false)
+        assertTrue(prompt.contains("stable preferences"))
+        assertTrue(prompt.contains("personal facts, important relationships, and long-term plans"))
+        assertTrue(prompt.contains("one operation per target file"))
+        assertTrue(prompt.contains("one-off questions, short-term arrangements, assistant inferences"))
+        assertFalse(prompt.contains("## Full review"))
+    }
 }

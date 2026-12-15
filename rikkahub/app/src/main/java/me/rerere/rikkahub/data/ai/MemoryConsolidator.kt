@@ -28,6 +28,7 @@ import me.rerere.rikkahub.data.ai.tools.buildMemoryTools
 import me.rerere.rikkahub.data.ai.tools.createMemoryConversationTools
 import me.rerere.rikkahub.data.ai.tools.dialogueMessages
 import me.rerere.rikkahub.data.ai.tools.memoryWritePath
+import me.rerere.rikkahub.data.ai.tools.normalizeFact
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.firstAvailableChatModel
@@ -56,6 +57,7 @@ import kotlin.uuid.Uuid
 private const val TAG = "MemoryConsolidator"
 
 private const val MAX_STEPS = 32
+private const val MAX_NEW_FACT_LINES_PER_RUN = 8
 private const val MAX_CONVERSATIONS_PER_RUN = 8
 
 // 找待整理的对话时最多读这么多个候选：每个都要把消息读出来，刚开启记忆时候选可能有几百个
@@ -195,7 +197,7 @@ class MemoryConsolidator(
             ?: error("No model available")
         val providerSetting = model.findProvider(settings.providers) ?: error("Provider not found")
         // 自动整理只增改；删文件只在用户手动要求清理整个记忆库时才允许
-        val tools = buildMemoryTools(memoryRepository, memoryId) { path, content, _, evidence ->
+        val tools = buildMemoryTools(memoryRepository, memoryId, maxNewFactLines = MAX_NEW_FACT_LINES_PER_RUN) { path, content, _, evidence ->
             persistFactEvidence(memoryId, assistantIds, path, content, evidence)
         }
             .filter { fullReview || it.name != MemoryToolNames.DELETE } +

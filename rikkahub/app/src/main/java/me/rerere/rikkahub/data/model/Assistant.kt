@@ -72,6 +72,14 @@ data class Assistant(
     val builtInSkillsSeen: Set<String> = emptySet(), // 默认助手已经自动启用过的内置 Skill
 )
 
+/** 固定工具也在运行入口应用，覆盖导入与资源尚未初始化时的设置。 */
+val Assistant.effectiveLocalTools: List<LocalToolOption>
+    get() = if (id == DefaultAssistant.id) {
+        (localTools + LocalToolOption.BilibiliVideo).distinct()
+    } else {
+        localTools
+    }
+
 @Serializable
 enum class AssistantMemoryMode {
     RP,

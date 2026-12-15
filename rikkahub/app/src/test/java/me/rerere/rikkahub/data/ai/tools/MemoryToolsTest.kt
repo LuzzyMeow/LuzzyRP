@@ -105,6 +105,29 @@ class MemoryToolsTest {
     }
 
     @Test
+    fun `consolidation memory tools deduplicate normalized facts and cap new lines per run`() = runBlocking {
+        val limitedTools = buildMemoryTools(repository, "budget", maxNewFactLines = 2).associateBy { it.name }
+        val write = limitedTools.getValue(MemoryToolNames.WRITE)
+        val first = write.execute(buildJsonObject {
+            put("path", "/topics/work.md")
+            put("content", "- [stated] Likes clear examples\n")
+            put("if_version", "new")
+        })
+        assertNull((Json.parseToJsonElement((first.single() as UIMessagePart.Text).text).jsonObject)["error"])
+        val version = repository.getFile("budget", "/topics/work.md")!!.version
+        write.execute(buildJsonObject {
+            put("path", "/topics/work.md")
+            put("content", "- [stated]  Likes   clear examples  \n- [stated] Plans a long course\n- [stated] Moved to Oslo\n")
+            put("if_version", version)
+        })
+        assertEquals(
+            "- [stated] Plans a long course",
+            repository.getFile("budget", "/topics/work.md")?.content,
+        )
+        assertEquals("likes clear examples", normalizeFact("- [stated] Likes clear examples"))
+    }
+
+    @Test
     fun `memory_read accepts a single path string`() = runBlocking {
         repository.writeFile("assistant", "/profile.md", "- [stated] Name is Lin\n")
 

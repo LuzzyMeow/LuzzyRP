@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="920" viewBox="0 0 1600 920" role="img" aria-label="LuzzyRP 结构与数据流示意图">
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#1F2A33" flood-opacity="0.08"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7D978F"/>
+    </marker>
+    <style>
+      .title { font: 700 40px 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif; fill: #1F2A33; }
+      .subtitle { font: 400 21px 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif; fill: #6C7E77; }
+      .col-title { font: 700 24px 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif; fill: #1F2A33; }
+      .num { font: 700 17px 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #FFFFFF; }
+      .box-title { font: 700 18px 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif; fill: #24313A; }
+      .box-body { font: 400 14px 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif; fill: #687B74; }
+      .mono { font: 600 14px 'Cascadia Code', 'Consolas', monospace; fill: #56736B; }
+      .note { font: 600 17px 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif; fill: #FFFFFF; }
+      .note-small { font: 400 14px 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif; fill: #DCE9E4; }
+      .arrow-label { font: 600 12px 'Microsoft YaHei', 'PingFang SC', sans-serif; fill: #7D978F; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="920" fill="#F8F4EC"/>
+  <circle cx="1515" cy="65" r="260" fill="#CBDDD5" opacity="0.65"/>
+  <circle cx="1580" cy="790" r="260" fill="#E8D5CA" opacity="0.62"/>
+  <circle cx="-20" cy="850" r="190" fill="#DCE9E4" opacity="0.7"/>
+
+  <text x="64" y="76" class="title">LuzzyRP 结构与数据流</text>
+  <text x="66" y="110" class="subtitle">Android WebView 外壳 + RP-Hub 2.0.7 前端 · 当前版本 2.0.7.1</text>
+
+  <!-- Column 1: Android shell -->
+  <g filter="url(#shadow)">
+    <rect x="64" y="152" width="440" height="636" rx="30" fill="#FFFFFF"/>
+  </g>
+  <rect x="92" y="184" width="38" height="32" rx="11" fill="#86A39A"/>
+  <text x="111" y="206" text-anchor="middle" class="num">01</text>
+  <text x="144" y="207" class="col-title">Android 壳层 · Kotlin</text>
+  <line x1="92" y1="232" x2="476" y2="232" stroke="#EDF1EE" stroke-width="2"/>
+
+  <g>
+    <rect x="92" y="252" width="384" height="68" rx="18" fill="#F4F8F6"/>
+    <rect x="110" y="266" width="6" height="40" rx="3" fill="#86A39A"/>
+    <text x="130" y="282" class="box-title">MainActivity</text>
+    <text x="130" y="305" class="box-body">WebView 宿主 · 返回键 · 系统栏 insets</text>
+  </g>
+  <g>
+    <rect x="92" y="332" width="384" height="68" rx="18" fill="#F4F8F6"/>
+    <rect x="110" y="346" width="6" height="40" rx="3" fill="#86A39A"/>
+    <text x="130" y="362" class="box-title">AssetExtractor</text>
+    <text x="130" y="385" class="box-body">assets/rphub → files/rphub，按签名重新解压</text>
+  </g>
+  <g>
+    <rect x="92" y="412" width="384" height="68" rx="18" fill="#F4F8F6"/>
+    <rect x="110" y="426" width="6" height="40" rx="3" fill="#86A39A"/>
+    <text x="130" y="442" class="box-title">WebViewSetup</text>
+    <text x="130" y="465" class="box-body">JavaScript · DOM Storage · 本地文件访问</text>
+  </g>
+  <g>
+    <rect x="92" y="492" width="384" height="68" rx="18" fill="#F4F8F6"/>
+    <rect x="110" y="506" width="6" height="40" rx="3" fill="#86A39A"/>
+    <text x="130" y="522" class="box-title">FileChooserHandler</text>
+    <text x="130" y="545" class="box-body">SAF 文件选择 · JS console 转发</text>
+  </g>
+  <g>
+    <rect x="92" y="572" width="384" height="68" rx="18" fill="#F4F8F6"/>
+    <rect x="110" y="586" width="6" height="40" rx="3" fill="#86A39A"/>
+    <text x="130" y="602" class="box-title">DownloadHandler</text>
+    <text x="130" y="625" class="box-body">http(s) 下载 → Download/LuzzyRP</text>
+  </g>
+  <g>
+    <rect x="92" y="652" width="384" height="104" rx="18" fill="#FAF1EC"/>
+    <text x="112" y="680" class="box-title">两个受限原生 JS 桥</text>
+    <text x="112" y="704" class="mono">LuzzyAnysearchNative</text>
+    <text x="112" y="728" class="mono">LuzzyExportNative</text>
+  </g>
+
+  <!-- Arrow left -> center -->
+  <line x1="512" y1="204" x2="544" y2="204" stroke="#7D978F" stroke-width="3" marker-end="url(#arrow)"/>
+  <text x="528" y="190" text-anchor="middle" class="arrow-label">加载</text>
+
+  <!-- Column 2: Web frontend -->
+  <g filter="url(#shadow)">
+    <rect x="552" y="152" width="504" height="636" rx="30" fill="#FFFFFF"/>
+  </g>
+  <rect x="580" y="184" width="38" height="32" rx="11" fill="#6F8D82"/>
+  <text x="599" y="206" text-anchor="middle" class="num">02</text>
+  <text x="632" y="207" class="col-title">RP-Hub 2.0.7 前端</text>
+  <line x1="580" y1="232" x2="1028" y2="232" stroke="#EDF1EE" stroke-width="2"/>
+
+  <g>
+    <rect x="580" y="252" width="448" height="96" rx="18" fill="#EEF5F2"/>
+    <rect x="598" y="266" width="6" height="68" rx="3" fill="#6F8D82"/>
+    <text x="618" y="284" class="box-title">index.html · app.js</text>
+    <text x="618" y="308" class="box-body">主界面、页面状态与聊天 / 角色 / 世界书业务逻辑</text>
+    <text x="618" y="330" class="box-body">Anysearch 工具调用 · 导出流程 · 工具默认状态迁移</text>
+  </g>
+  <g>
+    <rect x="580" y="362" width="448" height="84" rx="18" fill="#F4F8F6"/>
+    <rect x="598" y="376" width="6" height="56" rx="3" fill="#86A39A"/>
+    <text x="618" y="394" class="box-title">data-services.js</text>
+    <text x="618" y="418" class="box-body">IndexedDB 分页存储与文本缓存：角色卡、分支聊天、记忆</text>
+  </g>
+  <g>
+    <rect x="580" y="460" width="448" height="84" rx="18" fill="#F4F8F6"/>
+    <rect x="598" y="474" width="6" height="56" rx="3" fill="#86A39A"/>
+    <text x="618" y="492" class="box-title">built-in-content.js · ui-components.js</text>
+    <text x="618" y="516" class="box-body">默认预设、Anysearch 工具定义、弹窗与通用组件</text>
+  </g>
+  <g>
+    <rect x="580" y="558" width="448" height="84" rx="18" fill="#F4F8F6"/>
+    <rect x="598" y="572" width="6" height="56" rx="3" fill="#86A39A"/>
+    <text x="618" y="590" class="box-title">core-utils.js</text>
+    <text x="618" y="614" class="box-body">通用工具与 downloadBlob：Android 上经原生桥落盘</text>
+  </g>
+  <g>
+    <rect x="580" y="656" width="448" height="84" rx="18" fill="#F4F8F6"/>
+    <rect x="598" y="670" width="6" height="56" rx="3" fill="#86A39A"/>
+    <text x="618" y="688" class="box-title">theme.css · assets/fonts/ · vendor/</text>
+    <text x="618" y="712" class="box-body">普惠体 3.0 默认字体 · marked / DOMPurify / Sortable</text>
+    <text x="618" y="734" class="box-body">localforage / daisyUI 本地化 · 子页面不依赖 jsDelivr</text>
+  </g>
+
+  <!-- Arrows center -> right -->
+  <line x1="1060" y1="212" x2="1094" y2="212" stroke="#7D978F" stroke-width="3" marker-end="url(#arrow)"/>
+  <text x="1077" y="198" text-anchor="middle" class="arrow-label">桥接</text>
+  <line x1="1060" y1="446" x2="1094" y2="446" stroke="#7D978F" stroke-width="3" marker-end="url(#arrow)"/>
+  <text x="1077" y="432" text-anchor="middle" class="arrow-label">导出</text>
+
+  <!-- Column 3: bridges and exits -->
+  <g filter="url(#shadow)">
+    <rect x="1098" y="152" width="438" height="636" rx="30" fill="#FFFFFF"/>
+  </g>
+  <rect x="1126" y="184" width="38" height="32" rx="11" fill="#B4614D"/>
+  <text x="1145" y="206" text-anchor="middle" class="num">03</text>
+  <text x="1178" y="207" class="col-title">受限桥接与数据出口</text>
+  <line x1="1126" y1="232" x2="1508" y2="232" stroke="#EDF1EE" stroke-width="2"/>
+
+  <g>
+    <rect x="1126" y="252" width="382" height="104" rx="18" fill="#EEF5F2"/>
+    <text x="1146" y="282" class="box-title">AnysearchBridge</text>
+    <text x="1146" y="307" class="box-body">api.anysearch.com/v1/search · /v1/extract</text>
+    <text x="1146" y="330" class="box-body">只接受 file:// 页面；匿名额度或填写 API Key</text>
+  </g>
+  <g>
+    <rect x="1126" y="372" width="382" height="104" rx="18" fill="#FAF1EC"/>
+    <text x="1146" y="402" class="box-title">ExportBridge → Download/LuzzyRP</text>
+    <text x="1146" y="427" class="box-body">角色卡 JSON / PNG · 全部分支聊天 .jsonl</text>
+    <text x="1146" y="450" class="box-body">MediaStore（Android 10+）· API 26–28 兼容</text>
+  </g>
+  <g>
+    <rect x="1126" y="492" width="382" height="84" rx="18" fill="#F4F8F6"/>
+    <text x="1146" y="522" class="box-title">DownloadHandler</text>
+    <text x="1146" y="547" class="box-body">http(s) 下载 → Download/LuzzyRP</text>
+  </g>
+  <g>
+    <rect x="1126" y="592" width="382" height="84" rx="18" fill="#F4F8F6"/>
+    <text x="1146" y="622" class="box-title">应用私有空间</text>
+    <text x="1146" y="647" class="box-body">私有目录：files/rphub 与 WebView 本地存储</text>
+  </g>
+  <g>
+    <rect x="1126" y="692" width="382" height="64" rx="18" fill="#F4F8F6"/>
+    <text x="1146" y="720" class="box-title">运行时外部依赖</text>
+    <text x="1146" y="743" class="box-body">Vue 3 · Tailwind CSS · 部分外部字体由 CDN 加载</text>
+  </g>
+
+  <!-- Bottom summary bar -->
+  <rect x="64" y="822" width="1472" height="66" rx="22" fill="#23313A"/>
+  <text x="96" y="854" class="note">LuzzyRP = Android WebView 壳 + 本地 RP-Hub 前端</text>
+  <text x="96" y="876" class="note-small">业务数据留在应用私有空间；联网搜索与文件导出只通过受限原生桥完成。</text>
+  <text x="1500" y="860" text-anchor="end" class="note-small">2.0.7.1 / 32 · Debug APK</text>
+</svg>

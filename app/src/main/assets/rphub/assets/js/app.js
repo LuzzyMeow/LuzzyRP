@@ -46,7 +46,7 @@ const {
     getImageTagRegex,
     getToastIcon,
     normalizeApiUsage,
-    parseCot,
+    parseCot, parseMessage,
     stringifyErrorDetail
 } = window.RPHubUtils;
 const {
@@ -69,6 +69,7 @@ const {
     buildContextViewerState,
     buildConversationTurnSnapshot: createConversationTurnSnapshot,
     escapeXmlAttribute,
+    getChatStats,
     getConversationTurnAtIndexFromSnapshot,
     getPostprocessedChatMessages: postprocessChatHistory,
     indentXmlText,
@@ -118,15 +119,16 @@ const {
     getStorageLogicalKey,
     initDB,
     isDatabaseClosingError,
+    prepareListSave,
     readStorageKeys,
     setScopedStoredValue,
     setStoredValue,
-    unwrapForStorage
+    setStoredValues
 } = window.RPHubStorage;
 const { prompts: BUILTIN_PROMPTS } = window.RPHubBuiltinContent;
 const {
     activeTools: activeToolConfig,
-    apiProviderOptions: baseApiProviderOptions,
+    apiProviderOptions,
     defaultApiConfig: DEFAULT_API_CONFIG,
     defaultApiProviderId: DEFAULT_API_PROVIDER_ID,
     imageGenBaseUrl: IMAGE_GEN_BASE_URL,
@@ -204,6 +206,8 @@ const app = createApp({
         CharacterEditorModal,
         CharacterCard,
         CharacterDeck,
+        // 每个气泡独立跟踪变化，流式回复只重绘正在更新的消息。
+        ChatMessageRow: (_, { slots }) => slots.default(),
         CustomSelect: window.RPHubCustomSelect,
         ContextViewerModal,
         EmbeddedViewContent,
@@ -232,7 +236,7 @@ const app = createApp({
     setup() {
         const cardUtils = window.RPHubCardUtils;
         const {
-            fontSizes: fontSizeOptions,
+            fontSizeRange,
             imageCounts: imageGenCountOptions,
             imageModels: imageModelOptions,
             imageSizes: imageSizeOptions,
@@ -383,6 +387,20 @@ const app = createApp({
         let lastAppliedMobileKeyboardInset = 0;
         let lastAppliedMobileBackgroundHeight = 0;
 
+        // 翻页加载的旧气泡离开阅读区后只占原高度，编辑中和带交互内容的气泡保持原样。
+        const offscreenRowHeights = reactive(new WeakMap());
+        let historyRowObserver;
+        const updateHistoryRows = entries => {
+            for (const { target, isIntersecting, boundingClientRect } of entries) {
+                const message = chatHistory.value[target.dataset.chatIndex];
+                if (!message || !target.isConnected) continue;
+                if (isIntersecting) offscreenRowHeights.delete(message);
+                else if (boundingClientRect.height && !message.isEditing_Message
+                    && !target.querySelector('iframe, video, audio, details[open], .markdown-body img, .generated-image-card, .ui-template-message-block, :focus')) {
+                    offscreenRowHeights.set(message, boundingClientRect.height);
+                }
+            }
+        };
         let scrollRevealObserver = null;
         const initScrollReveal = () => {
             if (window.IntersectionObserver) {
@@ -406,7 +424,14 @@ const app = createApp({
             if (!scrollRevealObserver) initScrollReveal();
             if (scrollRevealObserver && newEls) {
                 newEls.forEach(el => {
-                    if (el instanceof HTMLElement && el.dataset.revealed !== 'true' && !el.classList.contains('reveal-active')) {
+                    const message = chatHistory.value[el.dataset.chatIndex];
+                    if (message?.skipReveal && !message.shouldAnimate && el.dataset.chatIndex < chatHistory.value.length - 2) {
+                        historyRowObserver ??= new IntersectionObserver(updateHistoryRows, {
+                            root: chatContainer.value, rootMargin: '2400px 0px'
+                        });
+                        historyRowObserver.observe(el);
+                    }
+                    if (el.dataset.revealed !== 'true' && !el.classList.contains('reveal-active')) {
                         scrollRevealObserver.observe(el);
                     }
                 });
@@ -625,10 +650,9 @@ const app = createApp({
             || imageModelOptions[0].label).replace(/（[^）]*）$/, '');
         const normalizeFontSize = (value) => {
             const size = Number(value);
-            return Number.isFinite(size) ? Math.max(12, Math.min(20, Math.round(size))) : 16;
+            return Number.isFinite(size) ? Math.max(fontSizeRange.min, Math.min(fontSizeRange.max, Math.round(size))) : 16;
         };
 
-        const apiProviderOptions = reactive([...baseApiProviderOptions]);
         const showApiProviderSelector = ref(false);
         const customApiProviderOption = {
             id: 'custom',
@@ -651,7 +675,6 @@ const app = createApp({
                 settings.customApiUrl = settings.apiUrl || '';
             }
         };
-        let staleModelProviderId = '';
         const normalizeApiProviderSettings = (savedSettings = settings) => {
             if (!settings.apiProviderKeys || typeof settings.apiProviderKeys !== 'object' || Array.isArray(settings.apiProviderKeys)) {
                 settings.apiProviderKeys = {};
@@ -687,19 +710,6 @@ const app = createApp({
                 settings.apiProviderKeys[settings.apiProviderId] = settings.apiKey;
             }
             settings.apiKey = settings.apiProviderKeys[settings.apiProviderId] || '';
-            if (!settings.apiKey && !isCustomApiProviderId(settings.apiProviderId)) {
-                const configuredProvider = apiProviderOptions.find(candidate =>
-                    candidate.id !== settings.apiProviderId &&
-                    candidate.apiUrl &&
-                    settings.apiProviderKeys[candidate.id]
-                );
-                if (configuredProvider) {
-                    staleModelProviderId = settings.apiProviderId;
-                    settings.apiProviderId = configuredProvider.id;
-                    settings.apiUrl = configuredProvider.apiUrl;
-                    settings.apiKey = settings.apiProviderKeys[configuredProvider.id] || '';
-                }
-            }
         };
         const selectedApiProvider = computed(() => {
             if (isCustomApiProviderId(settings.apiProviderId)) return customApiProviderOption;
@@ -715,15 +725,6 @@ const app = createApp({
                 ? settings.customApiUrl || ''
                 : provider.apiUrl;
             settings.apiKey = settings.apiProviderKeys[provider.id] || '';
-            const syncedModels = syncedProviderModels.get(provider.id) || [];
-            if (syncedModels.length) {
-                availableModels.value = syncedModels
-                    .map(model => String(model?.modelId || '').trim())
-                    .filter(Boolean)
-                    .map(id => ({ id, name: id }));
-            } else {
-                availableModels.value = [];
-            }
             showApiProviderSelector.value = false;
         };
         normalizeApiProviderSettings();
@@ -740,224 +741,6 @@ const app = createApp({
                 settings.customApiUrl = newUrl || '';
             }
         });
-
-        const syncedProviderModels = new Map();
-        const syncedProviderIds = new Set();
-        let providerSyncReady = false;
-        let providerSyncPushTimer = null;
-        let lastCustomApiUrl = '';
-        let lastProviderReadSignature = '';
-        const pendingProviderKeys = new Map();
-        const PROVIDER_KEY_PUSH_WINDOW_MS = 8000;
-
-        const syncedProviderId = (id) => `luzzy:${id}`;
-        const isSyncedProviderId = (id) => String(id || '').startsWith('luzzy:');
-        const providerTypeOfUrl = (url) => {
-            const normalized = String(url || '').toLowerCase();
-            if (normalized.includes('anthropic.com')) return 'claude';
-            if (normalized.includes('generativelanguage.googleapis.com') ||
-                normalized.includes('aiplatform.googleapis.com')) {
-                return 'google';
-            }
-            return 'openai';
-        };
-        const findProviderForSynced = (provider) => {
-            const id = syncedProviderId(provider.id);
-            return apiProviderOptions.find(item => item.id === id)
-                || (provider.baseUrl
-                    ? apiProviderOptions.find(item => item.apiUrl &&
-                        normalizeApiProviderUrl(item.apiUrl) === normalizeApiProviderUrl(provider.baseUrl))
-                    : null);
-        };
-        const providerReadSignature = (providers) => JSON.stringify(
-            providers
-                .map(provider => ({
-                    id: String(provider?.id || ''),
-                    name: String(provider?.name || ''),
-                    baseUrl: String(provider?.baseUrl || ''),
-                    apiKey: String(provider?.apiKey || ''),
-                    models: (Array.isArray(provider?.models) ? provider.models : [])
-                        .map(model => String(model?.modelId || model || ''))
-                        .filter(Boolean),
-                }))
-                .sort((left, right) => left.id.localeCompare(right.id))
-        );
-        const refreshSyncedProviders = () => {
-            const bridge = window.LuzzyProviderSyncNative;
-            if (!bridge || typeof bridge.readProviders !== 'function') return;
-            const raw = bridge.readProviders();
-            if (!raw) return;
-            let providers;
-            try {
-                providers = JSON.parse(raw);
-            } catch (error) {
-                return;
-            }
-            if (!Array.isArray(providers)) return;
-            const wasReady = providerSyncReady;
-            const signature = providerReadSignature(providers);
-            const providersChanged = signature !== lastProviderReadSignature;
-            lastProviderReadSignature = signature;
-            const now = Date.now();
-            pendingProviderKeys.forEach((pending, id) => {
-                if (pending.until <= now) pendingProviderKeys.delete(id);
-            });
-            const seen = new Set();
-            providers.forEach(provider => {
-                const providerId = String(provider?.id || '').trim();
-                const baseUrl = String(provider?.baseUrl || '').trim();
-                const apiKey = String(provider?.apiKey || '');
-                if (!providerId || (!baseUrl && !apiKey)) return;
-                const existing = findProviderForSynced({ ...provider, baseUrl });
-                const targetId = existing?.id || syncedProviderId(providerId);
-                if (!existing) {
-                    apiProviderOptions.push({
-                        id: targetId,
-                        name: String(provider?.name || '').trim() || 'LuzzyRi',
-                        apiUrl: baseUrl,
-                        icon: '',
-                    });
-                } else if (isSyncedProviderId(existing.id)) {
-                    existing.name = String(provider?.name || existing.name).trim() || existing.name;
-                    existing.apiUrl = baseUrl || existing.apiUrl;
-                }
-                const localKey = settings.apiProviderKeys[targetId];
-                const pending = pendingProviderKeys.get(normalizeApiProviderUrl(baseUrl));
-                const keepLocalKey = !apiKey && localKey &&
-                    pending && pending.until > now;
-                if (!keepLocalKey && localKey !== apiKey) {
-                    settings.apiProviderKeys[targetId] = apiKey;
-                } else if (typeof localKey !== 'string') {
-                    settings.apiProviderKeys[targetId] = '';
-                }
-                syncedProviderModels.set(
-                    targetId,
-                    Array.isArray(provider?.models) ? provider.models : []
-                );
-                syncedProviderIds.add(targetId);
-                seen.add(targetId);
-            });
-            for (let index = apiProviderOptions.length - 1; index >= 0; index -= 1) {
-                const id = apiProviderOptions[index].id;
-                if (isSyncedProviderId(id) && !seen.has(id)) {
-                    apiProviderOptions.splice(index, 1);
-                    syncedProviderIds.delete(id);
-                    delete settings.apiProviderKeys[id];
-                    if (settings.apiProviderId === id) {
-                        settings.apiProviderId = 'custom';
-                        settings.apiUrl = settings.customApiUrl || '';
-                        settings.apiKey = settings.apiProviderKeys.custom || '';
-                    }
-                }
-            }
-            providerSyncReady = true;
-            if (!wasReady || providersChanged) scheduleProviderSyncPush();
-        };
-        const buildProviderSyncPatch = () => {
-            const providers = [];
-            const activeProviderId = settings.apiProviderId;
-            const modelOwnerId = !settings.apiKey && !isCustomApiProviderId(activeProviderId)
-                ? (apiProviderOptions.find(provider =>
-                    provider.id !== activeProviderId &&
-                    !isSyncedProviderId(provider.id) &&
-                    provider.apiUrl &&
-                    settings.apiProviderKeys?.[provider.id]
-                )?.id || activeProviderId)
-                : activeProviderId;
-            const activeModelIds = availableModels.value
-                .map(model => String(model?.id || model?.modelId || '').trim())
-                .filter(Boolean)
-                .filter(id => !isEmbeddingModelId(id));
-            apiProviderOptions.forEach(provider => {
-                if (!provider.apiUrl) return;
-                const apiKey = settings.apiProviderKeys?.[provider.id] || '';
-                const modelIds = new Set((syncedProviderModels.get(provider.id) || [])
-                    .map(model => String(model?.modelId || '').trim())
-                    .filter(Boolean));
-                if (provider.id === modelOwnerId) {
-                    activeModelIds.forEach(id => modelIds.add(id));
-                    [
-                        settings.model,
-                        settings.qualityModel,
-                        settings.balancedModel,
-                        settings.fastModel,
-                    ].filter(Boolean).forEach(id => modelIds.add(String(id)));
-                }
-                if (staleModelProviderId && provider.id === staleModelProviderId &&
-                    provider.id !== modelOwnerId) {
-                    activeModelIds.forEach(id => modelIds.delete(id));
-                    [
-                        settings.model,
-                        settings.qualityModel,
-                        settings.balancedModel,
-                        settings.fastModel,
-                    ].filter(Boolean).forEach(id => modelIds.delete(String(id)));
-                }
-                const syncId = isSyncedProviderId(provider.id)
-                        ? provider.id.slice('luzzy:'.length)
-                        : provider.id;
-                providers.push({
-                    id: syncId,
-                    name: provider.name,
-                    type: providerTypeOfUrl(provider.apiUrl),
-                    baseUrl: provider.apiUrl,
-                    apiKey,
-                    models: [...modelIds],
-                });
-                pendingProviderKeys.set(normalizeApiProviderUrl(provider.apiUrl), {
-                    until: Date.now() + PROVIDER_KEY_PUSH_WINDOW_MS,
-                });
-            });
-            if (settings.customApiUrl) {
-                const customKey = settings.apiKey || settings.apiProviderKeys?.custom || '';
-                providers.push({
-                    id: 'rp-hub-custom',
-                    name: 'LuzzyRP 自定义',
-                    type: providerTypeOfUrl(settings.customApiUrl),
-                    baseUrl: settings.customApiUrl,
-                    apiKey: customKey,
-                    models: [
-                        settings.model,
-                        settings.qualityModel,
-                        settings.balancedModel,
-                        settings.fastModel,
-                    ].filter(Boolean),
-                });
-                pendingProviderKeys.set(normalizeApiProviderUrl(settings.customApiUrl), {
-                    until: Date.now() + PROVIDER_KEY_PUSH_WINDOW_MS,
-                });
-            }
-            const deleted = [];
-            if (lastCustomApiUrl && !settings.customApiUrl) {
-                deleted.push('rp-hub-custom');
-            }
-            lastCustomApiUrl = settings.customApiUrl || '';
-            return { providers, deleted };
-        };
-        const scheduleProviderSyncPush = () => {
-            if (!providerSyncReady) return;
-            if (providerSyncPushTimer) clearTimeout(providerSyncPushTimer);
-            providerSyncPushTimer = setTimeout(() => {
-                providerSyncPushTimer = null;
-                const bridge = window.LuzzyProviderSyncNative;
-                if (!bridge || typeof bridge.writeProviders !== 'function') return;
-                try {
-                    const result = JSON.parse(
-                        bridge.writeProviders(JSON.stringify(buildProviderSyncPatch())) || '{}'
-                    );
-                    if (result?.ok) staleModelProviderId = '';
-                } catch (error) {
-                    console.warn('Provider sync write failed:', error);
-                }
-            }, 800);
-        };
-        refreshSyncedProviders();
-        setInterval(refreshSyncedProviders, 2500);
-        watch(
-            () => [settings.apiProviderKeys, settings.customApiUrl, settings.apiProviderId],
-            scheduleProviderSyncPush,
-            { deep: true }
-        );
 
         const syncSettingsToGenerator = () => {
             const iframe = document.querySelector('iframe[src*="character"]');
@@ -1240,7 +1023,8 @@ const app = createApp({
         const getPresetRoleBadgeClass = (preset) => {
             return `meta-badge--${normalizePresetRole(preset?.role)}`;
         };
-        const blockedStyleSentencePattern = /[^。！？!?\n]*(?:不容置疑|(?:不易|难以)(?:察觉|觉察)|(?:微|几)不可察|一抹|弧度|生理性|微微泛|因为用力|像在|风箱|手术刀|上扬|带着一种|语气很平|声音很平|(?:指尖|指节|指关节)[^。！？!?\n]*(?:发白|泛白)|像(?:是)?[^。！？!?\n]*?[，,]\s*又像(?:是)?|不是[^。！？!?\n]*?(?:而是|就是|[，,]\s*(?:是|(?:更|倒|反倒)?像是)))[^。！？!?\n]*(?:[。！？!?]+[”’」』】）)]*(?:\*\*|__)?)?/g;
+        // 未命中时一次跳过整句，避免从每个字重新匹配到句尾。
+        const blockedStyleSentencePattern = /[^。！？!?\n]*(?:不容置疑|(?:不易|难以)(?:察觉|觉察)|(?:微|几)不可察|一抹|弧度|生理性|微微泛|因为用力|像在|风箱|手术刀|上扬|带着一种|语气很平|声音很平|(?:指尖|指节|指关节)[^。！？!?\n]*(?:发白|泛白)|像(?:是)?[^。！？!?\n]*?[，,]\s*又像(?:是)?|不是[^。！？!?\n]*?(?:而是|就是|[，,]\s*(?:是|(?:更|倒|反倒)?像是)))[^。！？!?\n]*(?:[。！？!?]+[”’」』】）)]*(?:\*\*|__)?)?|([^。！？!?\n]+)/g;
         const standaloneWordCountSentencePattern = /(^|[。！？!?\n]+[”’」』】）)]*)[ \t]*(?:\*\*|__)?(?:\d+|[零〇一二两三四五六七八九十百千万]+)个字[^。！？!?\n]*(?:[。！？!?]+[”’」』】）)]*(?:\*\*|__)?)?/gm;
         const paleFingerClausePattern = /(?:^|[，,；;])[^，,。！？!?；;\n]*(?:指尖|指节|指关节)[^，,。！？!?；;\n]*(?:发白|泛白)[^，,。！？!?；;\n]*(?=$|[，,。！？!?；;\n])/gm;
         const blockedStyleClausePattern = /(?:^|[，,；;])[^，,。！？!?；;\n*_]*(?:微微泛|因为用力|像在|风箱|手术刀|上扬|带着一种)[^，,。！？!?；;\n*_]*(?=(?:\*\*|__)?[ \t]*(?:$|[，,。！？!?；;\n]))/gm;
@@ -1300,7 +1084,11 @@ const app = createApp({
                         removedFragments.push(match.slice(prefix.length).trim());
                         return prefix;
                     })
-                    .replace(blockedStyleSentencePattern, match => { removedFragments.push(match.trim()); return ''; })
+                    .replace(blockedStyleSentencePattern, (match, keep) => {
+                        if (keep) return keep;
+                        removedFragments.push(match.trim());
+                        return '';
+                    })
                     .replace(paleFingerClausePattern, match => { removedFragments.push(match.trim()); return ''; })
                     .replace(blockedStyleClausePattern, match => { removedFragments.push(match.trim()); return ''; })
                     .replace(blockedStyleWordPattern, match => { removedFragments.push(match); return ''; })
@@ -1320,21 +1108,23 @@ const app = createApp({
             }
             return filtered + source.slice(filterEnd);
         };
-        // 历史回复的文风过滤结果按原文缓存，长对话每次组装上下文不必全部重跑；开关变化时清空。
-        const styleFilteredContentCache = new Map();
-        watch(() => settings.styleFilterEnabled, () => styleFilteredContentCache.clear());
-        const getStyleFilteredContent = (content) => {
-            if (styleFilteredContentCache.has(content)) return styleFilteredContentCache.get(content);
+        // 按原消息保留最近一次过滤结果，编辑或正则替换后按实际输入重算。切换会话时随原消息释放。
+        const historyStyleCache = new WeakMap();
+        const getStyleFilteredContent = (content, message) => {
+            if (!settings.styleFilterEnabled) return content;
+            const indexes = message?._sourceIndexes;
+            const source = indexes?.length === 1 && chatHistory.value[indexes[0]];
+            if (!source) return filterBlockedStyleText(content);
+            const cached = historyStyleCache.get(source);
+            if (cached?.content === content) return cached.result;
             const filtered = filterBlockedStyleText(content);
-            styleFilteredContentCache.set(content, filtered);
-            if (styleFilteredContentCache.size > 2000) styleFilteredContentCache.delete(styleFilteredContentCache.keys().next().value);
-            return filtered;
+            const result = filtered === content ? content : filtered;
+            historyStyleCache.set(source, { content, result });
+            return result;
         };
-        const getPostprocessedChatMessages = (messages = chatHistory.value, options = {}) => (
-            postprocessChatHistory(messages, options).map(message => message.role === 'assistant'
-                ? { ...message, content: getStyleFilteredContent(message.content) }
-                : message)
-        );
+        // 世界书和检索按实际读取的楼层过滤。组装提示词时用原始消息，替换总结后再过滤。
+        const getHistoryContent = message => message.role === 'assistant'
+            ? getStyleFilteredContent(message.content, message) : message.content;
         const buildConversationTurnSnapshot = (messages = chatHistory.value, options = {}) => (
             createConversationTurnSnapshot(messages, options)
         );
@@ -1343,11 +1133,7 @@ const app = createApp({
             return getConversationTurnAtIndexFromSnapshot(buildConversationTurnSnapshot(), index);
         };
 
-        const getLatestCompleteConversationTurn = () => {
-            const snapshot = buildConversationTurnSnapshot();
-            return snapshot.turns[snapshot.turns.length - 1] || null;
-        };
-
+        const lastSelfIndex = computed(() => chatHistory.value.findLastIndex(message => message.isSelf));
         const latestDeletableMessageIndexes = computed(() => {
             let latestUserIndex = -1;
             for (let index = chatHistory.value.length - 1; index >= 0; index--) {
@@ -1417,7 +1203,7 @@ const app = createApp({
         let _classicMemoriesLoaded = false;
         let _characterSwitchEpoch = 0;
         let _characterSwitchSavePromise = Promise.resolve();
-        let _initComplete = false; // 守卫标志：防止 onMounted 初始化阶段写入默认值覆盖服务端数据
+        let _initComplete = false;
 
         // --- Active Tool System State ---
         const normalizeActiveToolAggressiveness = (value) => (
@@ -1617,7 +1403,7 @@ const app = createApp({
         const storyRouteMapDragging = ref(false);
         let storyRouteDragState = null;
         let suppressStoryRouteNodeClick = false;
-        const lastContextMessages = ref([]);
+        const lastContextMessages = Vue.shallowRef([]);
         const lastTriggeredWorldInfos = ref([]);
         const lastContextTotalLength = computed(() => lastContextMessages.value.reduce(
             (total, message) => total + String(message?.content || '').length,
@@ -1647,16 +1433,12 @@ const app = createApp({
             latestMainTokenUsage
         } = useTokenUsage({
             pageSize: LIST_PAGE_SIZE,
-            cloneForStorage,
             confirm: (...args) => confirmAction(...args),
-            ensureStorage: async () => {
-                if (!getMainDb()) await initDB();
-            },
             generateUUID,
             getApiKey: () => settings.apiKey,
             getApiUrl: () => settings.apiUrl,
             normalizeApiUsage,
-            saveStoredValue: setStoredValue,
+            saveUsageRecord: window.RPHubStorage.saveUsageRecord,
             toast: (...args) => showToast(...args)
         });
         const requestTrackedChatCompletion = (options, type) => {
@@ -1718,7 +1500,8 @@ const app = createApp({
 
         // Square State
         const isSquareLoading = ref(true);
-        const squareUrl = ref('https://rphforum.zeabur.app/');
+        const squareBaseUrl = 'https://rphforum.sta1n.cn/';
+        const squareUrl = ref(squareBaseUrl);
 
         const onSquareLoad = () => {
             isSquareLoading.value = false;
@@ -1788,7 +1571,7 @@ const app = createApp({
                 generatorUrl.value = `./character/index.html?t=${Date.now()}`;
             } else if (newView === 'square') {
                 isSquareLoading.value = true;
-                squareUrl.value = `https://rphforum.zeabur.app/?t=${Date.now()}`;
+                squareUrl.value = `${squareBaseUrl}?t=${Date.now()}`;
             } else if (newView === 'novel') {
                 isNovelLoading.value = true;
                 novelUrl.value = `./novel/index.html?t=${Date.now()}`;
@@ -1838,13 +1621,12 @@ const app = createApp({
             if (!storyScopeId) return Promise.resolve(false);
 
             try {
-                const historyToSave = cloneForStorage(history);
+                const writeHistory = prepareListSave('chat', storyScopeId, history);
                 const saveTask = async () => {
                     let lastError = null;
                     for (let attempt = 1; attempt <= 3; attempt++) {
                         try {
-                            if (!getMainDb()) await initDB();
-                            await setScopedStoredValue('chat', storyScopeId, historyToSave, { clone: false });
+                            await writeHistory();
                             return true;
                         } catch (error) {
                             lastError = error;
@@ -1873,18 +1655,14 @@ const app = createApp({
             }, delay);
         };
 
-        const flushPendingChatHistorySave = async () => {
-            if (chatHistorySaveTimer) {
-                await saveChatHistoryNow();
-                return;
-            }
-            await chatHistorySaveQueue;
+        const flushPendingChatHistorySave = () => chatHistorySaveTimer ? saveChatHistoryNow() : chatHistorySaveQueue;
+        const saveOnHide = () => {
+            if (document.hidden) flushPendingChatHistorySave();
         };
 
         const saveMemorySettingsNow = async () => {
             if (!_initComplete) return;
-            if (!getMainDb()) await initDB();
-            await setStoredValue('memory_settings', cloneForStorage(memorySettings), { clone: false });
+            await setStoredValue('memory_settings', memorySettings);
         };
 
         const saveClassicMemoriesNow = async (
@@ -1892,54 +1670,43 @@ const app = createApp({
             memorySource = classicMemories.value
         ) => {
             if (!storyScopeId || (!_classicMemoriesLoaded && memorySource === classicMemories.value)) return;
-            if (!getMainDb()) await initDB();
-            await setScopedStoredValue('classic_memories', storyScopeId, cloneForStorage(memorySource), { clone: false });
+            await prepareListSave('classic_memories', storyScopeId, memorySource)();
         };
 
-        const saveCharactersNow = async () => {
-            if (!getMainDb()) await initDB();
-            await setStoredValue('characters', unwrapForStorage(characters.value), { clone: false });
-        };
+        const saveCharactersNow = () => setStoredValue('characters', characters.value);
 
         const saveData = async (options = {}) => {
-            const { saveMemories = true, saveCharacters = true } = options;
+            const { saveMemories = true, saveCharacters = true, saveChat = true } = options;
             try {
-                if (!getMainDb()) await initDB();
                 settings.contextSize = MAX_CONTEXT_SIZE;
                 normalizeActiveToolAggressivenessSettings();
-                if (saveCharacters) await saveCharactersNow();
-                await setStoredValue('settings', settings);
-                await setStoredValue('presets', presets.value);
-                await setStoredValue('regex', regexScripts.value);
-                await setStoredValue('global_regex', globalRegexScripts.value);
-                await setStoredValue('worldinfo', worldInfo.value);
-                await setStoredValue('global_worldinfo', globalWorldInfo.value);
-                await setStoredValue('worldinfo_settings', worldInfoSettings);
-                await setStoredValue('global_ui_templates', globalUiTemplates.value);
-                await setStoredValue('active_tools', normalizeActiveTools(), { clone: false });
-                // 守卫：初始化完成前不写入用户/记忆数据，防止默认值覆盖服务端已有数据
+                const values = {
+                    settings, presets: presets.value, regex: regexScripts.value,
+                    global_regex: globalRegexScripts.value, worldinfo: worldInfo.value,
+                    global_worldinfo: globalWorldInfo.value,
+                    global_ui_templates: globalUiTemplates.value, active_tools: normalizeActiveTools()
+                };
+                if (saveCharacters) values.characters = characters.value;
                 if (_initComplete) {
-                    await setStoredValue('user', user);
-                    await setStoredValue('user_profiles', JSON.parse(JSON.stringify(userProfiles.value)));
-                    if (activeProfileId.value) await setStoredValue('active_profile_id', activeProfileId.value);
+                    values.user = user;
+                    values.user_profiles = userProfiles.value;
+                    values.memory_settings = memorySettings;
+                    if (activeProfileId.value) values.active_profile_id = activeProfileId.value;
                 }
-
-                // Save Chat State
-                if (currentCharacterIndex.value >= 0) {
-                    await setStoredValue('last_active_char', currentCharacterIndex.value);
-                    await saveChatHistoryNow();
+                if (currentCharacterIndex.value >= 0) values.last_active_char = currentCharacterIndex.value;
+                const scopeId = getCurrentStoryBranchScopeId();
+                await setStoredValues(values);
+                if (saveChat && scopeId && scopeId === getCurrentStoryBranchScopeId()) {
+                    if (!await saveChatHistoryNow()) return false;
+                    if (saveMemories && scopeId === getCurrentStoryBranchScopeId()) await saveClassicMemoriesNow();
                 }
-
-                // Save Memory State
-                await saveMemorySettingsNow();
-                if (saveMemories) {
-                    await saveClassicMemoriesNow();
-                }
+                return true;
             } catch (e) {
                 console.error('Save failed:', e);
                 if (e.name === 'QuotaExceededError') {
                     showToast('存储空间不足，无法保存', 'error');
                 }
+                return false;
             }
         };
 
@@ -1951,15 +1718,16 @@ const app = createApp({
                 if (saveTemplateRuntime) {
                     saveGlobalUiTemplateRuntimeForCharacter(currentCharacter.value, activeStoryBranchId.value);
                 }
-                if (!getMainDb()) await initDB();
-                await saveChatHistoryNow(storyScopeId, historySource);
+                if (!await saveChatHistoryNow(storyScopeId, historySource)) return false;
                 await saveClassicMemoriesNow(storyScopeId, classicMemorySource);
                 if (saveTemplateRuntime) {
-                    await saveCharactersNow();
-                    await setStoredValue('global_ui_templates', globalUiTemplates.value);
+                    await setStoredValues({ characters: characters.value, global_ui_templates: globalUiTemplates.value });
                 }
+                return true;
             } catch (e) {
                 console.error('Save conversation mutation failed:', e);
+                showToast('会话改动未能完整保存，请重试', 'error');
+                return false;
             }
         };
 
@@ -1981,17 +1749,13 @@ const app = createApp({
                 if (savedChars) {
                     // Migration: Ensure all characters have a UUID and createdAt
                     let migrated = false;
-                    characters.value = savedChars.filter(char => char).map((char, index) => {
+                    const migrations = [];
+                    savedChars.forEach((char, index) => {
+                        if (!char) return;
                         if (!char.uuid) {
                             char.uuid = generateUUID();
                             migrated = true;
-                            // Try to migrate old index-based chat history to UUID-based
-                            getScopedStoredValue('chat', index).then(oldChat => {
-                                if (oldChat) {
-                                    setScopedStoredValue('chat', char.uuid, oldChat);
-                                    deleteScopedStoredValue('chat', index); // Clean up old key
-                                }
-                            }).catch(() => { });
+                            migrations.push({ index, uuid: char.uuid });
                         }
                         if (!char.createdAt) {
                             // Use a slightly offset timestamp based on index to preserve some order for old cards
@@ -2002,10 +1766,15 @@ const app = createApp({
                             delete char.scenario;
                             migrated = true;
                         }
-                        return char;
                     });
+                    characters.value = savedChars.filter(Boolean);
                     if (migrated) {
+                        for (const { index, uuid } of migrations) {
+                            const oldChat = await getScopedStoredValue('chat', index);
+                            if (oldChat !== undefined) await setScopedStoredValue('chat', uuid, oldChat, { clone: false });
+                        }
                         await saveCharactersNow();
+                        for (const { index } of migrations) await deleteScopedStoredValue('chat', index);
                     }
                 }
 
@@ -2136,8 +1905,11 @@ const app = createApp({
 
             } catch (e) {
                 console.error('Failed to load saved data', e);
-                showToast('加载保存的数据失败', 'error');
+                window.RPHubStorage.pauseWrites();
+                window.RPHubUtils.showLoadError('本地存档');
+                return false;
             }
+            return true;
         };
 
         // Sync World Info and Regex to Current Character
@@ -2237,9 +2009,7 @@ const app = createApp({
             return payload;
         };
 
-        const renderGeneratedImageJob = (card, task, job) => {
-            if (!card.isConnected) return task.cards.delete(card);
-            task.job = job;
+        const renderGeneratedImageJob = (card, job, token = settings.imageGenKey.trim()) => {
             card.dataset.imageJobId = job.id || '';
             const progress = Math.max(0, Math.min(100, Number(job.generationProgress?.percent || 0)));
             const label = card.querySelector('.generated-image-progress-label');
@@ -2259,9 +2029,9 @@ const app = createApp({
             }
 
             const imageUrl = job.imageUrl
-                ? new URL(job.imageUrl, task.baseUrl).href
+                ? new URL(job.imageUrl, IMAGE_GEN_BASE_URL).href
                 : job.id
-                    ? `${task.baseUrl}/api/jobs/${encodeURIComponent(job.id)}/content?token=${encodeURIComponent(task.token)}`
+                    ? `${IMAGE_GEN_BASE_URL}/api/jobs/${encodeURIComponent(job.id)}/content?token=${encodeURIComponent(token)}`
                     : '';
             if (!imageUrl) {
                 card.classList.remove('is-generating');
@@ -2272,34 +2042,48 @@ const app = createApp({
 
             const image = card.querySelector('img');
             image.style.height = '100%';
+            image.onerror = () => {
+                card.classList.add('is-generation-error');
+                if (label) label.textContent = '原图加载失败，可手动重新生成';
+            };
             image.src = imageUrl;
             card.classList.remove('is-generating', 'is-generation-error', 'is-waiting');
             card.dataset.imageJobState = job.status;
         };
 
-        const startGeneratedImageTask = (requestUrl, fresh = false) => {
-            const request = new URL(requestUrl, window.location.href);
-            const token = request.searchParams.get('token') || settings.imageGenKey.trim();
-            request.searchParams.set('token', token);
-            const key = fresh ? `${request.href}#${Date.now()}-${Math.random()}` : request.href;
-            if (generatedImageTasks.has(key)) return generatedImageTasks.get(key);
-            const task = { key, requestUrl: request.href, baseUrl: request.origin, token, cards: new Set(), job: null };
-            const publish = (job) => {
+        // 画风只在提交新任务时读取，历史气泡的 HTML 不随设置变化。
+        const startGeneratedImageTask = (tag, messageId, fresh) => {
+            // 流式追加正文会重建图片节点，同一条消息中未完成的任务继续使用原画风。
+            const key = JSON.stringify([getCurrentStoryBranchScopeId(), messageId, tag]);
+            if (!fresh && generatedImageTasks.has(key)) return generatedImageTasks.get(key);
+            const token = settings.imageGenKey.trim();
+            const model = settings.imageModel;
+            const size = settings.imageSize;
+            const artist = cardUtils.getImageStyleArtists(settings.imageStyle, settings.customImageArtists);
+            const task = { cards: new Set(), job: null, size, token };
+            const publish = job => {
                 task.job = job;
-                [...task.cards].forEach(card => renderGeneratedImageJob(card, task, job));
+                for (const card of task.cards) {
+                    if (card.isConnected) renderGeneratedImageJob(card, job, token);
+                    else task.cards.delete(card);
+                }
             };
             task.promise = (async () => {
-                let job = await fetchImageJobJson(`${task.baseUrl}/api/jobs`, {
+                let job = await fetchImageJobJson(IMAGE_GEN_BASE_URL + '/api/jobs', {
                     method: 'POST',
                     headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify(Object.fromEntries(request.searchParams.entries()))
+                    body: JSON.stringify({
+                        tag, token, model, artist, size, steps: '40', scale: '6', cfg: '0', sampler: 'k_dpmpp_2m_sde',
+                        negative: '{{{{bad anatomy}}}},{bad feet},bad hands,{{{bad proportions}}},{blurry},cloned face,cropped,{{{deformed}}},{{{disfigured}}},error,{{{extra arms}}},{extra digit},{{{extra legs}}},extra limbs,{{extra limbs}},{fewer digits},{{{fused fingers}}},gross proportions,ink eyes,ink hair,jpeg artifacts,{{{{long neck}}}},low quality,{malformed limbs},{{missing arms}},{missing fingers}},{{missing legs}},{{{more than 2 nipples}}},mutated hands,{{{mutation}}},normal quality,owres,{{poorly drawn face}},{{poorly drawn hands}},reen eyes,signature,text,{{too many fingers}},{{{ugly}}},username,uta,watermark,worst quality,{{{more than 2 legs}}},awkward hand sign,weird hand gesture,contorted hand,unnatural finger pose,deformed hand gesture,{shaka},{hang loose},{{rock on}},{shaka sign}',
+                        nocache: fresh ? '1' : '0', noise_schedule: 'karras'
+                    })
                 });
                 publish(job);
                 let pollFailures = 0;
                 while (!['done', 'failed'].includes(job.status)) {
                     await new Promise(resolve => setTimeout(resolve, 150));
                     try {
-                        job = await fetchImageJobJson(`${task.baseUrl}/api/jobs/${encodeURIComponent(job.id)}?token=${encodeURIComponent(task.token)}`);
+                        job = await fetchImageJobJson(`${IMAGE_GEN_BASE_URL}/api/jobs/${encodeURIComponent(job.id)}?token=${encodeURIComponent(token)}`);
                         pollFailures = 0;
                     } catch (error) {
                         if (++pollFailures < 5) continue;
@@ -2307,68 +2091,70 @@ const app = createApp({
                     }
                     publish(job);
                 }
-                if (fresh && job.status === 'done') {
-                    const reusableRequest = new URL(task.requestUrl);
-                    reusableRequest.searchParams.set('nocache', '0');
-                    generatedImageTasks.delete(task.key);
-                    task.key = reusableRequest.href;
-                    generatedImageTasks.set(task.key, task);
-                }
                 return job;
             })().catch((error) => {
                 const job = { status: 'failed', error: error.message || '生成失败' };
                 publish(job);
                 return job;
+            }).finally(() => {
+                task.cards.clear();
+                if (!fresh) generatedImageTasks.delete(key);
             });
-            generatedImageTasks.set(key, task);
+            if (!fresh) generatedImageTasks.set(key, task);
             return task;
         };
 
-        const ensureGeneratedImageProgressUi = (card) => {
-            if (card.querySelector('.generated-image-progress')) return;
-            const progress = document.createElement('div');
-            progress.className = 'generated-image-progress';
-            progress.setAttribute('aria-live', 'polite');
-            progress.innerHTML = '<svg class="generated-image-spinner" viewBox="0 0 50 50" aria-hidden="true"><circle class="generated-image-spinner-path" cx="25" cy="25" r="20" fill="none" stroke-width="2"></circle></svg><span class="generated-image-progress-label">等待生成</span><span class="generated-image-progress-track"><i class="generated-image-progress-bar"></i></span>';
-            card.appendChild(progress);
-        };
+        const loadGeneratedImageCard = async (card, rerollTag) => {
+            const row = card.closest('[data-chat-index]');
+            const message = chatHistory.value[row?.dataset.chatIndex];
+            if (!message) return;
+            const index = [...row.querySelectorAll('.generated-image-card')].indexOf(card);
+            const tag = rerollTag ?? card.dataset.imageTag;
+            const saved = message.generatedImages?.[index];
+            const reuse = !rerollTag && saved?.tag === tag;
+            const task = reuse ? null : startGeneratedImageTask(tag, message.id || row.dataset.chatIndex, !!rerollTag);
+            const size = reuse ? saved.size : task.size;
+            card.style.aspectRatio = size === '横图' ? '1216 / 832' : size === '方图' ? '1' : '832 / 1216';
+            if (reuse) {
+                renderGeneratedImageJob(card, saved);
+                return;
+            }
 
-        const loadGeneratedImageCard = (card, requestUrl = card.dataset.imageRequest, options = {}) => {
-            if (!requestUrl) return Promise.resolve({ status: 'failed' });
-            ensureGeneratedImageProgressUi(card);
-            generatedImageTasks.forEach(task => task.cards.delete(card));
             card.querySelector('img')?.setAttribute('alt', '');
             const animationTime = performance.now();
-            card.querySelector('.generated-image-spinner')?.style.setProperty('animation-delay', `-${animationTime % 2000}ms`);
-            card.querySelector('.generated-image-spinner-path')?.style.setProperty('animation-delay', `-${animationTime % 1500}ms`);
-            const label = card.querySelector('.generated-image-progress-label');
-            const bar = card.querySelector('.generated-image-progress-bar');
-            const task = startGeneratedImageTask(requestUrl, options.fresh === true);
-            if (!task.job) {
-            if (label) label.textContent = '等待生成';
-                if (bar) bar.style.width = '0%';
-            }
+            card.querySelector('.generated-image-spinner')?.style.setProperty('animation-delay', '-' + (animationTime % 2000) + 'ms');
+            card.querySelector('.generated-image-spinner-path')?.style.setProperty('animation-delay', '-' + (animationTime % 1500) + 'ms');
             task.cards.add(card);
-            card.dataset.imageRequest = requestUrl;
             card.dataset.imageJobState = 'loading';
             card.classList.add('is-generating');
             card.classList.remove('is-generation-error');
-            const size = new URL(requestUrl, window.location.href).searchParams.get('size');
-            card.style.aspectRatio = size === '横图' ? '1216 / 832' : size === '方图' ? '1' : '832 / 1216';
-            if (task.job) renderGeneratedImageJob(card, task, task.job);
-            return task.promise;
+            renderGeneratedImageJob(card, task.job || { status: 'queued' }, task.token);
+
+            const job = await task.promise;
+            if (job.status === 'done' && chatHistory.value[row.dataset.chatIndex] === message
+                && message.generatedImages?.[index] === saved && (card.isConnected || message.content.includes(tag))) {
+                // 只保存结果和对应的提示词，不把生图密钥写进聊天或备份。
+                message.generatedImages ??= [];
+                message.generatedImages[index] = {
+                    tag, size, id: job.id, status: job.status, imageUrl: job.imageUrl?.split('?')[0]
+                };
+                scheduleChatHistorySave();
+            }
+            return job;
         };
 
         const hydrateGeneratedImages = (root) => {
-            const cards = root.matches('.generated-image-card[data-image-request]')
+            const cards = root.matches('.generated-image-card[data-image-tag]')
                 ? [root]
-                : [...root.querySelectorAll('.generated-image-card[data-image-request]')];
+                : [...root.querySelectorAll('.generated-image-card[data-image-tag]')];
             cards.forEach(card => {
                 if (!card.dataset.imageJobState) loadGeneratedImageCard(card);
             });
         };
 
         watch(chatContainer, (container) => {
+            historyRowObserver?.disconnect();
+            historyRowObserver = null;
             generatedImageObserver?.disconnect();
             if (!container) return;
             generatedImageObserver = new MutationObserver(records => {
@@ -2407,16 +2193,11 @@ const app = createApp({
             }
             const swapIndex = Math.floor(Math.random() * (tags.length - 1));
             [tags[swapIndex], tags[swapIndex + 1]] = [tags[swapIndex + 1], tags[swapIndex]];
-            const updatedToken = `image###${tags.join(', ')}###`;
+            const newTag = tags.join(', ');
+            const updatedToken = `image###${newTag}###`;
             const updatedContent = sourceText.slice(0, imageMatch.index)
                 + updatedToken
                 + sourceText.slice(imageMatch.index + imageMatch[0].length);
-            const sourceUrl = card.dataset.imageRequest || card.querySelector('img')?.getAttribute('src');
-            if (!sourceUrl) return;
-            const nextImageUrl = new URL(sourceUrl, window.location.href);
-            nextImageUrl.searchParams.set('tag', tags.join(', '));
-            nextImageUrl.searchParams.set('nocache', '1');
-
             const originalContent = message.content;
             const finishLoading = () => {
                 card.classList.remove('is-rerolling');
@@ -2425,7 +2206,7 @@ const app = createApp({
             card.classList.add('is-rerolling');
             button.disabled = true;
 
-            const job = await loadGeneratedImageCard(card, nextImageUrl.href, { fresh: true });
+            const job = await loadGeneratedImageCard(card, newTag);
             if (job.status === 'done') {
                 if (chatHistory.value[messageIndex] !== message || message.content !== originalContent) {
                     finishLoading();
@@ -2441,92 +2222,29 @@ const app = createApp({
             finishLoading();
         };
 
-        const updateImageGenRegexState = ({ enableRegex = false } = {}) => {
-            const imageGenRegexName = 'NAI画图正则';
-            let regex = regexScripts.value.find(r => r.name === imageGenRegexName);
-            if (!regex) {
-                enforceSpecialRules();
-                regex = regexScripts.value.find(r => r.name === imageGenRegexName);
-                if (!regex) return [];
-            }
+        watch(isAutoImageGenEnabled, enabled => {
+            if (!enabled) return;
+            const regex = regexScripts.value.find(isImageScript);
+            if (regex) regex.enabled = true;
+            else enforceSpecialRules();
+        });
 
-            const targetArtists = cardUtils.getImageStyleArtists(settings.imageStyle, settings.customImageArtists);
-            const styleName = imageStyleOptions.find(option => option.value === settings.imageStyle)?.label
-                || imageStyleOptions[0].label;
-            const modelName = getImageModelName(settings.imageModel);
-
-            // 动态替换 URL 中的 model、artist 和 size 参数
-            const encodedTargetArtists = encodeURIComponent(targetArtists);
-            const oldReplacement = regex.replacement;
-            let newReplacement = oldReplacement.replace(/artist=[\s\S]*?(&size=)/, 'artist=' + encodedTargetArtists + '$1');
-            if (newReplacement === oldReplacement) {
-                newReplacement = oldReplacement.replace(/artist=[^&]+/, 'artist=' + encodedTargetArtists);
-            }
-            newReplacement = newReplacement.replace(/model=[^&]+/, 'model=' + settings.imageModel);
-            newReplacement = newReplacement.replace(/size=[^&]+/, 'size=' + settings.imageSize);
-            regex.replacement = newReplacement;
-
-            let messages = [];
-            // 检查 Artist 变化
-            const oldArtist = oldReplacement.match(/artist=([\s\S]*?)&size=/)?.[1] || oldReplacement.match(/artist=([^&]+)/)?.[1];
-            if (oldArtist !== encodedTargetArtists) {
-                messages.push(styleName);
-            }
-            const oldModel = oldReplacement.match(/model=([^&]+)/)?.[1];
-            if (oldModel !== settings.imageModel) {
-                messages.push(modelName);
-            }
-            // 检查 Size 变化
-            const oldSize = oldReplacement.match(/size=([^&]+)/)?.[1];
-            if (oldSize !== settings.imageSize) {
-                messages.push(`比例: ${settings.imageSize}`);
-            }
-
-            if (enableRegex && !regex.enabled) {
-                regex.enabled = true;
-                messages.push(`${imageGenRegexName} 已启用`);
-            }
-
-            return messages;
-        };
-
-        watch(isAutoImageGenEnabled, (newVal) => {
-            if (newVal) {
-                const messages = updateImageGenRegexState({ enableRegex: true });
-                if (messages.length > 0) {
-                    showToast('为适配生图：' + messages.join('，'), 'info');
-                }
+        watch(() => settings.imageStyle, style => {
+            if (isAutoImageGenEnabled.value) {
+                const name = imageStyleOptions.find(option => option.value === style)?.label || imageStyleOptions[0].label;
+                showToast('生图风格已切换：' + name, 'success');
             }
         });
 
-        watch(() => settings.imageStyle, () => {
-            const messages = updateImageGenRegexState({ enableRegex: isAutoImageGenEnabled.value });
-            if (isAutoImageGenEnabled.value && messages.length > 0) {
-                showToast('生图风格已切换：' + messages.join('，'), 'success');
-            }
-        });
-
-        watch(() => settings.customImageArtists, () => {
-            if (settings.imageStyle === 'custom') {
-                updateImageGenRegexState({ enableRegex: isAutoImageGenEnabled.value });
-            }
-        });
-
-        watch(() => settings.imageModel, (imageModel) => {
+        watch(() => settings.imageModel, imageModel => {
             if (imageModel === 'nai-diffusion-5-full' && v5UnsupportedImageStyles.has(settings.imageStyle)) {
                 settings.imageStyle = 'vertical';
             }
-            const messages = updateImageGenRegexState({ enableRegex: isAutoImageGenEnabled.value });
-            if (isAutoImageGenEnabled.value && messages.length > 0) {
-                showToast(`生图版本已切换：${getImageModelName(imageModel)}`, 'success');
-            }
+            if (isAutoImageGenEnabled.value) showToast('生图版本已切换：' + getImageModelName(imageModel), 'success');
         }, { flush: 'sync' });
 
-        watch(() => settings.imageSize, () => {
-            const messages = updateImageGenRegexState({ enableRegex: isAutoImageGenEnabled.value });
-            if (isAutoImageGenEnabled.value && messages.length > 0) {
-                showToast('生图比例已切换：' + messages.join('，'), 'success');
-            }
+        watch(() => settings.imageSize, size => {
+            if (isAutoImageGenEnabled.value) showToast('生图比例已切换：' + size, 'success');
         });
 
         watch(() => settings.imageGenCount, () => {
@@ -2544,7 +2262,7 @@ const app = createApp({
 
         // Debounced Save
         const debouncedSave = debounce(() => {
-            saveData({ saveMemories: false, saveCharacters: false });
+            saveData({ saveChat: false, saveCharacters: false });
         }, 1000);
         const debouncedCharacterSave = debounce(() => {
             saveCharactersNow().catch(error => console.error('Save characters failed:', error));
@@ -2562,12 +2280,10 @@ const app = createApp({
             char?.recentGenerationTimes
         ]), () => {
             if (_initComplete && !suspendCharacterAutoSave) debouncedCharacterSave();
-            window.RPHubMigrationSnapshot?.schedule();
         });
         watch([settings, presets, regexScripts, globalRegexScripts, worldInfo, globalWorldInfo, globalUiTemplates, activeTools, user, recentGenerationTimes], () => {
             if (!_initComplete) return;
             debouncedSave();
-            window.RPHubMigrationSnapshot?.schedule();
         }, { deep: true });
 
         // Watch chat history length only so large histories do not get traversed on load.
@@ -2575,7 +2291,6 @@ const app = createApp({
         watch(() => chatHistory.value.length, () => {
             if (_isApplyingCharacterScopedData) return;
             scheduleChatHistorySave();
-            window.RPHubMigrationSnapshot?.schedule();
         });
 
         // --- Computed ---
@@ -2586,7 +2301,7 @@ const app = createApp({
         // 否则每次重绘背景样式、每新建一个消息头像，浏览器都要重新解析整段 data URL。
         let avatarDisplayCache = { source: '', url: '' };
         const currentCharacterAvatar = computed(() => {
-            const source = currentCharacter.value?.avatar || '';
+            const source = currentCharacter.value?.avatar || defaultAvatar;
             const comma = source.indexOf(',');
             if (source.length < 1e6 || !/^data:[^,]*;base64$/.test(source.slice(0, comma))) return source;
             if (avatarDisplayCache.source !== source) {
@@ -2688,7 +2403,7 @@ const app = createApp({
             });
         };
 
-        const getLastAssistantMessage = () => [...chatHistory.value].reverse().find(msg => msg && msg.role === 'assistant');
+        const getLastAssistantMessage = () => chatHistory.value.findLast(msg => msg && msg.role === 'assistant');
         const summarizeUiTemplateFailure = (reason) => {
             const text = String(reason || 'UI模板变量校验失败').replace(/\s+/g, ' ').trim();
             return text.length > 800 ? `${text.slice(0, 797)}...` : text;
@@ -2800,7 +2515,7 @@ const app = createApp({
             }
             if (userIndex < 0) return;
 
-            const target = [...messageList].reverse().find(message => (
+            const target = messageList.findLast(message => (
                 message?.role === 'user'
                 && Array.isArray(message._sourceIndexes)
                 && message._sourceIndexes.includes(userIndex)
@@ -2890,8 +2605,7 @@ const app = createApp({
 
         const buildUiTemplateContextSystemPrompt = () => {
             if (!settings.uiTemplateEnabled || !settings.uiTemplateInjectContext || settings.uiTemplateMainModelAnalysis) return '';
-            const turn = getLatestCompleteConversationTurn()?.turn;
-            const referenceTurn = Number(turn) || 0;
+            const referenceTurn = chatRoundStats.value.turns;
             if (referenceTurn <= 0) return '';
 
             const sections = activeUiTemplates.value
@@ -3071,6 +2785,7 @@ const app = createApp({
         };
 
         const resetChatRenderWindow = () => {
+            historyRowObserver?.disconnect();
             chatRenderLimit.value = CHAT_RENDER_INITIAL_LIMIT;
             isChatTopUnlockArmed = true;
         };
@@ -3078,7 +2793,7 @@ const app = createApp({
         const hiddenChatMessageCount = computed(() => Math.max(0, chatHistory.value.length - chatRenderLimit.value));
 
         const displayedChatMessages = computed(() => {
-            const startIndex = Math.max(0, chatHistory.value.length - chatRenderLimit.value);
+            const startIndex = hiddenChatMessageCount.value;
             return chatHistory.value.slice(startIndex).map((msg, offset) => ({
                 msg,
                 index: startIndex + offset
@@ -3137,7 +2852,7 @@ const app = createApp({
                 scrollTop: container.scrollTop,
                 scrollHeight: container.scrollHeight
             } : null;
-            const previousStartIndex = Math.max(0, chatHistory.value.length - chatRenderLimit.value);
+            const previousStartIndex = hiddenChatMessageCount.value;
             const nextRenderLimit = Math.min(
                 chatHistory.value.length,
                 chatRenderLimit.value + batchSize
@@ -3175,11 +2890,10 @@ const app = createApp({
             characterDisplayLimit.value = 8;
         });
 
-        const conversationBodyLength = computed(() => getConversationBodyLength(chatHistory.value));
-        // 楼层数只看条数，不必给每条回复跑文风过滤。
-        const chatRoundStats = computed(() => ({
-            floors: postprocessChatHistory(chatHistory.value, { includeSystem: false }).length
-        }));
+        const chatRoundStats = computed(() => getChatStats(chatHistory.value));
+        const previousBodyLength = computed(() => getConversationBodyLength(chatHistory.value.slice(0, -1)));
+        const conversationBodyLength = computed(() => previousBodyLength.value
+            + getConversationBodyLength(chatHistory.value.slice(-1)));
         const currentStoryBranch = computed(() => (
             storyBranches.value.find(branch => branch.id === activeStoryBranchId.value) || null
         ));
@@ -3259,44 +2973,51 @@ const app = createApp({
             return `总结记忆 第 ${range.start}-${range.end} 轮`;
         };
 
-        const buildClassicMemoryLookup = () => {
-            const byAssistantId = new Map();
-            const byTurn = new Map();
-            const secondaryByAssistantId = new Map();
-            const secondaryRanges = [];
-            classicMemories.value.filter(memory => memory.enabled !== false).forEach(memory => {
-                if (isSecondaryClassicMemory(memory)) {
-                    (memory.sourceAssistantIds || []).forEach(id => secondaryByAssistantId.set(id, memory));
-                    secondaryRanges.push({
-                        memory, ...getClassicMemoryTurnRange(memory),
-                        turns: memory.sourceMemories?.length
-                            ? new Set(memory.sourceMemories.map(source => Number(source.turn)))
-                            : null
-                    });
-                    return;
+        // 按消息 ID 优先匹配，旧数据按轮次回退。统计和实际发送共用同一份分组规则。
+        const groupContextMemories = (turns, candidateCount) => {
+            const singleById = new Map(), singleByTurn = new Map();
+            const groupById = new Map(), groupByTurn = new Map();
+            for (const memory of classicMemories.value) {
+                if (memory.enabled === false) continue;
+                const grouped = isSecondaryClassicMemory(memory);
+                const byId = grouped ? groupById : singleById;
+                for (const id of memory.sourceAssistantIds || []) byId.set(id, memory);
+                if (!grouped) {
+                    if (!singleByTurn.has(memory.turn)) singleByTurn.set(memory.turn, memory);
+                } else if (memory.sourceMemories?.length) {
+                    for (const source of memory.sourceMemories) {
+                        const turn = Number(source.turn);
+                        if (!groupByTurn.has(turn)) groupByTurn.set(turn, memory);
+                    }
+                } else {
+                    const { start, end } = getClassicMemoryTurnRange(memory);
+                    for (let turn = Math.ceil(start); turn <= Math.min(end, turns.length); turn++) {
+                        if (!groupByTurn.has(turn)) groupByTurn.set(turn, memory);
+                    }
                 }
-                (memory.sourceAssistantIds || []).forEach(id => byAssistantId.set(id, memory));
-                if (memory.turn > 0 && !byTurn.has(memory.turn)) byTurn.set(memory.turn, memory);
-            });
-            return { byAssistantId, byTurn, secondaryByAssistantId, secondaryRanges };
-        };
+            }
 
-        const findClassicMemoryForTurn = (turnInfo, lookup) => {
-            const sourceIds = (turnInfo.assistant?._sourceIndexes || [])
-                .map(index => chatHistory.value[index]?.id)
-                .filter(Boolean);
-            return sourceIds.map(id => lookup.byAssistantId.get(id)).find(Boolean)
-                || lookup.byTurn.get(turnInfo.turn);
-        };
-
-        const findSecondaryClassicMemoryForTurn = (turnInfo, lookup) => {
-            const sourceIds = (turnInfo.assistant?._sourceIndexes || [])
-                .map(index => chatHistory.value[index]?.id)
-                .filter(Boolean);
-            return sourceIds.map(id => lookup.secondaryByAssistantId.get(id)).find(Boolean)
-                || lookup.secondaryRanges.find(range => range.turns
-                    ? range.turns.has(turnInfo.turn)
-                    : turnInfo.turn >= range.start && turnInfo.turn <= range.end)?.memory;
+            const groups = new Map(), singles = [];
+            for (const turn of turns) {
+                if (turn.messageIndexes[1] >= candidateCount) break;
+                let group, single;
+                for (const index of turn.assistant._sourceIndexes) {
+                    const id = chatHistory.value[index]?.id;
+                    if (!id) continue;
+                    group = groupById.get(id);
+                    if (group) break;
+                    single ??= singleById.get(id);
+                }
+                group ??= groupByTurn.get(turn.turn);
+                if (group) {
+                    if (!groups.has(group.id)) groups.set(group.id, { memory: group, turns: [] });
+                    groups.get(group.id).turns.push(turn);
+                } else {
+                    single ??= singleByTurn.get(turn.turn);
+                    if (single?.summary) singles.push({ memory: single, turn });
+                }
+            }
+            return { groups, singles };
         };
 
         const summaryCompressedBodyLength = computed(() => {
@@ -3304,32 +3025,20 @@ const app = createApp({
             if (!memorySettings.enabled
                 || classicMemories.value.length === 0) return predictedLength;
 
-            const messages = getPostprocessedChatMessages(chatHistory.value, { includeSystem: false });
-            const candidateCount = Math.max(0, messages.length - memorySettings.summaryKeepFloors);
-            if (candidateCount === 0) return predictedLength;
-
-            const lookup = buildClassicMemoryLookup();
-            const snapshot = buildConversationTurnSnapshot(messages, { alreadyPostprocessed: true });
-            const eligibleTurns = snapshot.turns.filter(turnInfo => turnInfo.messageIndexes[1] < candidateCount);
+            const candidateCount = chatRoundStats.value.floors - memorySettings.summaryKeepFloors;
+            if (candidateCount <= 0) return predictedLength;
+            const { groups, singles } = groupContextMemories(buildConversationTurnSnapshot().turns, candidateCount);
             const getRoleLength = (turnInfo, role) => {
                 const sourceMessages = (turnInfo[role]?._sourceIndexes || [])
                     .map(index => chatHistory.value[index])
                     .filter(message => message?.role === role);
                 const originalMessages = sourceMessages.length > 0 ? sourceMessages : [turnInfo[role]];
                 return originalMessages.reduce(
-                    (total, message) => total + parseCot(message?.content || '').main.length,
+                    (total, message) => total + parseMessage(message).main.length,
                     0
                 );
             };
-            const secondaryGroups = new Map();
-            eligibleTurns.forEach(turnInfo => {
-                const memory = findSecondaryClassicMemoryForTurn(turnInfo, lookup);
-                if (!memory) return;
-                if (!secondaryGroups.has(memory.id)) secondaryGroups.set(memory.id, { memory, turns: [] });
-                secondaryGroups.get(memory.id).turns.push(turnInfo);
-            });
-            const secondaryTurnSet = new Set();
-            secondaryGroups.forEach(({ memory, turns }) => {
+            groups.forEach(({ memory, turns }) => {
                 const originalLength = turns.reduce(
                     (total, turnInfo) => total + getRoleLength(turnInfo, 'user') + getRoleLength(turnInfo, 'assistant'),
                     0
@@ -3337,20 +3046,15 @@ const app = createApp({
                 predictedLength += getClassicSecondaryMemoryMarker(memory).length
                     + parseCot(memory.summary || '').main.length
                     - originalLength;
-                turns.forEach(turnInfo => secondaryTurnSet.add(turnInfo.turn));
             });
-
-            eligibleTurns.forEach(turnInfo => {
-                if (secondaryTurnSet.has(turnInfo.turn)) return;
-                const memory = findClassicMemoryForTurn(turnInfo, lookup);
-                if (!memory?.summary) return;
+            singles.forEach(({ memory, turn: turnInfo }) => {
                 const originalLength = getRoleLength(turnInfo, 'assistant');
                 predictedLength += parseCot(memory.summary).main.length - originalLength;
             });
             return Math.max(0, predictedLength);
         });
         const summaryCompressionRate = computed(() => {
-            const floorCount = postprocessChatHistory(chatHistory.value, { includeSystem: false }).length;
+            const floorCount = chatRoundStats.value.floors;
             if (floorCount <= memorySettings.summaryKeepFloors) return null;
             return conversationBodyLength.value > 0
                 ? Math.max(0, Math.round((1 - summaryCompressedBodyLength.value / conversationBodyLength.value) * 100))
@@ -3441,9 +3145,21 @@ const app = createApp({
             }, duration);
         };
 
-        // Confirmation Dialog
         const yieldToUi = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        // 超长对话分批处理，给滚动、绘制和停止操作留出时间。
+        const forEachHistoryMessage = async (messages, signal, visit) => {
+            let deadline = performance.now() + 8;
+            for (let i = 0; i < messages.length; i++) {
+                if (performance.now() >= deadline) {
+                    await (window.scheduler?.postTask(() => {}) ?? new Promise(resolve => setTimeout(resolve, 0)));
+                    if (signal?.aborted) throw createAbortReason();
+                    deadline = performance.now() + 8;
+                }
+                if (visit(messages[i], i) === false) break;
+            }
+        };
 
+        // Confirmation Dialog
         const confirmAction = (message, callback) => {
             confirmMessage.value = message;
             confirmCallback.value = callback;
@@ -3494,19 +3210,15 @@ const app = createApp({
             re.lastIndex = 0;
             return matched ? text.replace(re, replacement) : text;
         };
+        const isImageScript = script => (script.name || script.scriptName) === 'NAI画图正则';
+        const orderedScripts = computed(() => [...regexScripts.value].sort((a, b) => isImageScript(a) - isImageScript(b)));
         const processRegex = (text, options = {}) => {
             if (!text) return '';
             // options: { isDisplay, isPrompt, role, depth }
             const { isDisplay = false, isPrompt = false, role = null, depth = 0 } = options;
             let result = replaceUserNamePlaceholder(text);
             if (role === 'system') return result;
-            const orderedScripts = [...regexScripts.value].sort((a, b) => {
-                const aIsImageGen = (a.name || a.scriptName) === 'NAI画图正则';
-                const bIsImageGen = (b.name || b.scriptName) === 'NAI画图正则';
-                return aIsImageGen === bIsImageGen ? 0 : (aIsImageGen ? 1 : -1);
-            });
-
-            orderedScripts.forEach(script => {
+            orderedScripts.value.forEach(script => {
                 // 明确检查 enabled 字段：只有显式设置为 false 才跳过
                 if (script.enabled === false) return;
 
@@ -3517,7 +3229,7 @@ const app = createApp({
                 if (role === 'assistant' && !placement.includes(2)) return;
 
                 // Mode Check
-                const userOnly = script.markdownOnly || (!script.markdownOnly && !script.promptOnly);
+                const userOnly = script.markdownOnly || !script.promptOnly;
                 if (isDisplay && script.promptOnly) return; // 显示模式下，跳过仅AI可见的正则
                 if (isPrompt && userOnly) return; // 发送给AI前，跳过仅用户可见的正则；两项都没勾也按仅用户可见处理
 
@@ -3534,7 +3246,12 @@ const app = createApp({
                         : (script.replaceString || '');
 
                     if (!regexPattern) return;
-                    const isImageGenScript = (script.name || script.scriptName) === 'NAI画图正则';
+                    if (isImageScript(script)) {
+                        if (!/image###/i.test(result)) return;
+                        const renderImage = (_, tag) => replacement.replace('$1', () => escapeXmlAttribute(tag));
+                        result = cardUtils.transformUnprotectedText(result, part => part.replace(getImageTagRegex(), renderImage));
+                        return;
+                    }
 
                     // 解析 /pattern/flags 格式
                     if (regexPattern.startsWith('/') && regexPattern.lastIndexOf('/') > 0) {
@@ -3548,9 +3265,7 @@ const app = createApp({
                     }
 
                     ({ pattern: regexPattern, flags } = cardUtils.normalizeRegexModifiers(regexPattern, flags));
-                    const re = isImageGenScript
-                        ? getImageTagRegex()
-                        : new RegExp(regexPattern, flags);
+                    const re = new RegExp(regexPattern, flags);
 
                     // 普通正则保护 HTML/代码；明确匹配标签或代码围栏的规则仍直接执行。
                     if (!/[<>]/.test(regexPattern) && !regexPattern.includes('```')) {
@@ -3570,7 +3285,7 @@ const app = createApp({
                     console.error(`Regex error in script "${script.name || 'Unnamed'}":`, e.message);
                 }
             });
-            return role === 'assistant' ? filterBlockedStyleText(result) : result;
+            return role === 'assistant' ? getStyleFilteredContent(result, options.message) : result;
         };
         // 记忆编号对应的轮次（单轮 3，合并总结 1-5），正文角标和判断依据弹窗都显示轮次。
         const memoryCitationLabels = computed(() => new Map(flattenClassicMemories(classicMemories.value)
@@ -3601,7 +3316,7 @@ const app = createApp({
         const messageUsesHtmlFrame = (msg) => {
             if (!msg || !msg.content) return false;
             if (msg.isTriggered) return msg.showRaw && contentUsesHtmlFrame(msg.content, msg.role);
-            const parsed = parseCot(msg.content);
+            const parsed = parseMessage(msg);
             return contentUsesHtmlFrame(parsed.main || msg.content, msg.role);
         };
 
@@ -3623,7 +3338,7 @@ const app = createApp({
             if (!msg) return false;
             return !!(
                 msg.reasoning
-                || parseCot(msg.content || '').cot
+                || parseMessage(msg).cot
                 || (Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0)
                 || messageUsesHtmlFrame(msg)
                 || messageHasUiTemplateBlocks(msg)
@@ -3663,18 +3378,7 @@ const app = createApp({
                 if (isManual) showToast('正在获取模型列表...', 'info');
                 const url = buildApiEndpoint(settings.apiUrl, 'models');
                 const data = await requestJson({ url, apiKey });
-                const fetched = Array.isArray(data.data) ? data.data : [];
-                const synced = (syncedProviderModels.get(settings.apiProviderId) || [])
-                    .map(model => String(model?.modelId || '').trim())
-                    .filter(Boolean);
-                const merged = [...fetched];
-                synced.forEach(id => {
-                    if (!merged.some(model => model?.id === id)) {
-                        merged.push({ id, name: id });
-                    }
-                });
-                availableModels.value = merged;
-                scheduleProviderSyncPush();
+                availableModels.value = data.data || [];
                 if (isManual) showToast(`成功获取 ${availableModels.value.length} 个模型`, 'success');
             } catch (error) {
                 console.error(error);
@@ -4022,7 +3726,7 @@ const app = createApp({
                 const messageEl = chatContainer.value?.querySelector(`[data-chat-index="${index}"] .message-content-wrapper`);
                 const messageHeight = messageEl?.getBoundingClientRect?.().height || 0;
                 msg.isEditing_Message = true;
-                const cotInfo = parseCot(msg.content);
+                const cotInfo = parseMessage(msg);
                 const uiTemplateUpdateMatch = findUiTemplateUpdateBlock(msg.content);
                 msg.originalCot = cotInfo.ranges.map(({ start, end }) => msg.content.slice(start, end)).join('\n\n')
                     + cotInfo.closingTags;
@@ -4070,7 +3774,7 @@ const app = createApp({
                 )?.turn || null;
                 syncMemoryConversationBindings(snapshot, { backfill: true });
                 await removeClassicMemoriesForConversationTurn(snapshot, affectedTurn);
-                await saveConversationMutationNow();
+                if (!await saveConversationMutationNow()) return;
                 await saveMemorySettingsNow();
                 if (affectedTurn && memorySettings.enabled) {
                     nextTick(startAutomaticMemoryPatrol);
@@ -4139,7 +3843,7 @@ const app = createApp({
                 markUiTemplateStatus('skipped', '无启用模板');
                 return false;
             }
-            if (buildConversationTurnSnapshot().turns.length < 1) {
+            if (chatRoundStats.value.turns < 1) {
                 markUiTemplateStatus('skipped', '对话不足');
                 return false;
             }
@@ -4160,16 +3864,16 @@ const app = createApp({
             const normalizedUiTemplateAnalysisDepth = Number.isFinite(uiTemplateAnalysisDepth)
                 ? Math.max(4, Math.min(10, uiTemplateAnalysisDepth))
                 : 4;
-            const sourceMessages = getPostprocessedChatMessages(contextMessages, { includeSystem: false })
+            const recentMessages = postprocessChatHistory(contextMessages)
+                .slice(-normalizedUiTemplateAnalysisDepth)
                 .map(m => ({
                     role: m.role,
                     name: m.role === 'user' ? user.name : (m.name || currentCharacter.value.name),
                     content: replaceUserNamePlaceholder(appendMessageImageDescriptions(
                         m,
-                        parseCot(stripUiTemplateUpdateBlock(m.content || '')).main
+                        parseCot(stripUiTemplateUpdateBlock(getHistoryContent(m))).main
                     ))
                 }));
-            const recentMessages = sourceMessages.slice(-normalizedUiTemplateAnalysisDepth);
 
             const fallbackModel = (settings.uiTemplateModel || '').trim();
             if (!fallbackModel) {
@@ -4257,8 +3961,7 @@ const app = createApp({
 
                 if (hasChanges) {
                     saveGlobalUiTemplateRuntimeForCharacter();
-                    saveData({ saveMemories: false });
-                    await saveChatHistoryNow();
+                    await saveData({ saveMemories: false });
                 } else if (inserted) {
                     await saveChatHistoryNow();
                 }
@@ -4300,7 +4003,7 @@ const app = createApp({
 
         const removeClassicMemoriesForConversationTurn = async (snapshot, turn) => {
             if (!Number.isFinite(turn) || turn <= 0) return;
-            const turnInfo = snapshot.turns.find(item => item.turn === turn);
+            const turnInfo = snapshot.turns[turn - 1];
             const assistantIds = new Set(getClassicTurnSourceIds(turnInfo, 'assistant'));
             classicMemories.value = classicMemories.value.flatMap(memory => {
                 if (!isSecondaryClassicMemory(memory)) return [memory];
@@ -4400,10 +4103,8 @@ const app = createApp({
                     await removeClassicMemoriesForConversationTurn(snapshot, affectedTurn);
                 }
                 chatHistory.value = nextHistory;
-                restoreSecondaryClassicMemoriesForTurnCount(
-                    buildConversationTurnSnapshot(nextHistory, { includeSystem: false }).turns.length
-                );
-                await saveConversationMutationNow({ saveTemplateRuntime: uiCleanup.logs > 0 || uiCleanup.blocks > 0 });
+                restoreSecondaryClassicMemoriesForTurnCount(chatRoundStats.value.turns);
+                if (!await saveConversationMutationNow({ saveTemplateRuntime: uiCleanup.logs > 0 || uiCleanup.blocks > 0 })) return;
                 await saveMemorySettingsNow();
                 const deletedLabel = deletesUserTurn ? '该轮次' : 'AI 消息';
                 showToast(`${deletedLabel}已删除，相关项已一并清除`, 'success');
@@ -4427,25 +4128,29 @@ const app = createApp({
                 startRegenerationStatus();
                 // 如果是用户消息，直接基于当前上下文生成（重试/继续）
                 abortConversationBackgroundWork();
-                // 只删除最新一轮的记忆，保留之前的
+                // 末尾用户消息还没有回复，已完成的上一轮记忆必须保留。
                 const snapshot = await ensureConversationMessageIds();
                 syncMemoryConversationBindings(snapshot, { backfill: true });
-                const currentTurn = snapshot.turns.length;
-                removeClassicMemoriesFromTurn(currentTurn);
-                await Promise.all([saveClassicMemoriesNow(), saveMemorySettingsNow()]);
+                removeClassicMemoriesFromTurn(snapshot.turns.length + 1);
+                try {
+                    await saveClassicMemoriesNow();
+                } catch {
+                    isGenerating.value = false;
+                    showToast('记忆保存失败，请重试', 'error');
+                    return;
+                }
                 await generateResponse(startTime, { reuseGeneratingState: true });
             } else {
                 // 如果是 AI 消息，删除它（及之后）然后重新生成
                 confirmAction('确定要重新生成这条消息吗？该楼层的记忆将被清除。', async () => {
                     startRegenerationStatus();
-                abortConversationBackgroundWork();
+                    abortConversationBackgroundWork();
                     // 计算被删除区间的 assistant 轮次，只删除 >= 该轮次的记忆
                     const snapshot = await ensureConversationMessageIds();
                     syncMemoryConversationBindings(snapshot, { backfill: true });
                     const turnAtIndex = getConversationTurnAtIndexFromSnapshot(snapshot, index);
-                    const uiTurnAtIndex = turnAtIndex;
                     removeClassicMemoriesFromTurn(turnAtIndex);
-                    const uiCleanup = pruneUiTemplateChangesFromTurn(uiTurnAtIndex);
+                    const uiCleanup = pruneUiTemplateChangesFromTurn(turnAtIndex);
                     // Remove timing record for the message being regenerated
                     if (msg.id) {
                         recentGenerationTimes.value = recentGenerationTimes.value.filter(t => (t.id || t) !== msg.id);
@@ -4453,8 +4158,10 @@ const app = createApp({
                     chatHistory.value = chatHistory.value.slice(0, index);
                     syncMemoryConversationBindings(buildConversationTurnSnapshot());
                     removeOrphanedUiTemplateCorrections();
-                    await saveConversationMutationNow({ saveTemplateRuntime: uiCleanup.logs > 0 || uiCleanup.blocks > 0 });
-                    await saveMemorySettingsNow();
+                    if (!await saveConversationMutationNow({ saveTemplateRuntime: uiCleanup.logs > 0 || uiCleanup.blocks > 0 })) {
+                        isGenerating.value = false;
+                        return;
+                    }
                     await generateResponse(startTime, { reuseGeneratingState: true });
                 });
             }
@@ -4470,7 +4177,7 @@ const app = createApp({
         const appendActiveToolReminderToLatestUserMessage = (msgArray) => {
             if (getEnabledActiveTools().length === 0) return msgArray;
             const reminder = getActiveToolLatestUserReminder();
-            const latestUserMessage = [...msgArray].reverse().find(message => {
+            const latestUserMessage = msgArray.findLast(message => {
                 const content = String(message?.content || '');
                 return message?.role === 'user'
                     && content.trim()
@@ -4525,14 +4232,14 @@ const app = createApp({
         const usesThinkingCotTag = (model) => /(?:deepseek|glm|kimi)/i.test(String(model || ''));
         const getMessageThinkingText = (message, includeNativeReasoning = true) => {
             const parts = includeNativeReasoning ? [String(message?.reasoning || '').trim()] : [];
-            parts.push(parseCot(message?.content || '').rawCot);
+            parts.push(parseMessage(message).rawCot);
             return [...new Set(parts)].filter(Boolean).join('\n\n');
         };
         const wrapAnalysis = (tag, text) => text
             ? `<${tag}>\n${text.replace(/<\s*\/?\s*(?:thinking|think|cot)\s*>/gi, '')}\n</${tag}>\n`
             : '';
         const appendNextResponsePrompt = (messageList, { cotEnabled = false, useThinkingTag = false, writingStylePrompt = '' } = {}) => {
-            const target = [...messageList].reverse().find(message => (
+            const target = messageList.findLast(message => (
                 message?.role === 'user'
                 && Array.isArray(message._sourceIndexes)
                 && message._sourceIndexes.length > 0
@@ -4561,8 +4268,7 @@ const app = createApp({
             const continuationToolCallId = options.continuationToolCallId || null;
             const requestModel = settings.model;
             const obfuscateInput = /gemini/i.test(String(requestModel || ''));
-            const latestUserMessage = [...chatHistory.value].reverse().find(message => message?.role === 'user');
-            const latestUserIndex = chatHistory.value.indexOf(latestUserMessage);
+            const latestUserIndex = chatHistory.value.findLastIndex(message => message?.role === 'user');
             const requestTools = activeToolDepth < ACTIVE_TOOL_MAX_AUTO_CONTINUE ? getEnabledActiveTools() : [];
 
             if (!currentCharacter.value) {
@@ -4606,14 +4312,14 @@ const app = createApp({
             // --- Advanced World Info Processing ---
 
             // 中途检索的 assistant 已由原生调用消息携带，不能再作为普通聊天重复注入。
-            const postprocessedChatHistory = getPostprocessedChatMessages(chatHistory.value.map(message => (
-                message === continuationTargetMessage ? null : message
-            )), { includeSystem: false });
+            const postprocessedChatHistory = postprocessChatHistory(continuationTargetMessage
+                ? chatHistory.value.map(message => message === continuationTargetMessage ? null : message)
+                : chatHistory.value);
             const {
                 entries: budgetedEntries,
                 groups: wiGroups,
                 triggerMap: triggeredEntries
-            } = resolveWorldInfoEntries(worldInfo.value, postprocessedChatHistory, worldInfoSettings);
+            } = resolveWorldInfoEntries(worldInfo.value, postprocessedChatHistory, worldInfoSettings, getHistoryContent);
 
             // Construct Prompt Parts
             const enabledPresets = presets.value
@@ -4743,7 +4449,7 @@ const app = createApp({
             const openingText = String(currentCharacter.value.first_mes || '').trim();
             const openingSourceMessage = openingText
                 ? chatHistory.value.find(source => source?.role === 'assistant'
-                    && parseCot(source.content || '').main.trim() === openingText)
+                    && parseMessage(source).main.trim() === openingText)
                 : null;
             const openingThinking = cotPresets.length > 0
                 ? wrapAnalysis(retainedThinkingTag, BUILTIN_PROMPTS.buildOpeningAnalysisContent({
@@ -4775,43 +4481,19 @@ const app = createApp({
                 ...message,
                 _contextFloor: index + 1
             }));
-            const suppressedUiTemplateCorrectionIndexes = new Set();
 
             if (memorySettings.enabled
                 && classicMemories.value.length > 0) {
                 const candidateCount = Math.max(0, chatHistoryForContext.length - memorySettings.summaryKeepFloors);
                 if (candidateCount > 0) {
-                    const lookup = buildClassicMemoryLookup();
-                    const contextSnapshot = buildConversationTurnSnapshot(chatHistoryForContext, { alreadyPostprocessed: true });
-                    const secondaryGroups = new Map();
-                    contextSnapshot.turns.forEach(turnInfo => {
-                        const assistantIndex = turnInfo.messageIndexes[1];
-                        if (assistantIndex >= candidateCount) return;
-                        const secondaryMemory = findSecondaryClassicMemoryForTurn(turnInfo, lookup);
-                        if (secondaryMemory) {
-                            if (!secondaryGroups.has(secondaryMemory.id)) {
-                                secondaryGroups.set(secondaryMemory.id, { memory: secondaryMemory, turns: [] });
-                            }
-                            secondaryGroups.get(secondaryMemory.id).turns.push(turnInfo);
-                        }
-                    });
-
-                    const secondaryTurnSet = new Set();
+                    const { turns } = buildConversationTurnSnapshot(chatHistoryForContext, { alreadyPostprocessed: true });
+                    const { groups, singles } = groupContextMemories(turns, candidateCount);
                     const removableIndices = new Set();
-                    secondaryGroups.forEach(({ memory, turns }) => {
-                        const orderedTurns = [...turns].sort((a, b) => a.turn - b.turn);
-                        const retainedIndexes = orderedTurns[orderedTurns.length - 1]?.messageIndexes || [];
-                        const retainedUserIndex = retainedIndexes[0];
-                        const retainedAssistantIndex = retainedIndexes[1];
-                        if (!Number.isFinite(retainedUserIndex) || !Number.isFinite(retainedAssistantIndex)) return;
-                        orderedTurns.forEach(turnInfo => {
-                            secondaryTurnSet.add(turnInfo.turn);
-                            turnInfo.messageIndexes.forEach(messageIndex => {
-                                if (messageIndex !== retainedUserIndex && messageIndex !== retainedAssistantIndex) {
-                                    removableIndices.add(messageIndex);
-                                }
-                            });
-                        });
+                    groups.forEach(({ memory, turns }) => {
+                        const [retainedUserIndex, retainedAssistantIndex] = turns.at(-1).messageIndexes;
+                        for (let i = 0; i < turns.length - 1; i++) {
+                            for (const index of turns[i].messageIndexes) removableIndices.add(index);
+                        }
                         chatHistoryForContext[retainedUserIndex] = {
                             ...chatHistoryForContext[retainedUserIndex],
                             content: getClassicSecondaryMemoryMarker(memory),
@@ -4829,17 +4511,9 @@ const app = createApp({
                         };
                     });
 
-                    contextSnapshot.turns.forEach(turnInfo => {
-                        if (secondaryTurnSet.has(turnInfo.turn)) return;
-                        const assistantIndex = turnInfo.messageIndexes[1];
-                        if (assistantIndex >= candidateCount) return;
-                        const memory = findClassicMemoryForTurn(turnInfo, lookup);
-                        if (!memory?.summary) return;
-                        suppressedUiTemplateCorrectionIndexes.add(turnInfo.messageIndexes[0]);
-                        chatHistoryForContext[turnInfo.messageIndexes[0]] = {
-                            ...chatHistoryForContext[turnInfo.messageIndexes[0]],
-                            _suppressUiTemplateCorrection: true
-                        };
+                    singles.forEach(({ memory, turn }) => {
+                        const [userIndex, assistantIndex] = turn.messageIndexes;
+                        chatHistoryForContext[userIndex]._suppressUiTemplateCorrection = true;
                         chatHistoryForContext[assistantIndex] = {
                             ...chatHistoryForContext[assistantIndex],
                             content: memory.summary,
@@ -4853,84 +4527,6 @@ const app = createApp({
                     }
                 }
             }
-
-            // 添加聊天记录
-            messages = messages.concat(chatHistoryForContext
-                .map((m, messageIndex) => {
-                    const sourceIndexes = Array.isArray(m._sourceIndexes) ? m._sourceIndexes : [];
-                    const suppressUiTemplateCorrection = m._suppressUiTemplateCorrection === true
-                        || suppressedUiTemplateCorrectionIndexes.has(messageIndex);
-                    const sourceMessages = sourceIndexes.length > 0
-                        ? sourceIndexes.map(sourceIndex => chatHistory.value[sourceIndex]).filter(source => source && source.role === m.role)
-                        : [m];
-                    const cleanSourceContent = (source) => {
-                        // Remove internal thinking/COT from history before sending, then restore only the retained recent blocks.
-                        const parsedData = parseCot(source.content || '');
-                        let content = stripUiTemplateContextInjection(parsedData.main);
-                        if (!settings.uiTemplateEnabled || !settings.uiTemplateMainModelAnalysis) content = stripUiTemplateUpdateBlock(content);
-                        content = stripMemoryCitations(stripDisabledImageGenContext(stripNextResponsePrompt(content)));
-                        const recentThinking = source.role === 'assistant' ? recentThinkingByMessage.get(source) : '';
-                        if (recentThinking) content = `${wrapAnalysis(retainedThinkingTag, recentThinking)}${content}`;
-                        if (source === openingSourceMessage && openingThinking) content = `${openingThinking}${content}`;
-                        if (source.role === 'user') content = appendMessageImageDescriptions(source, content);
-                        if (settings.uiTemplateEnabled
-                            && settings.uiTemplateMainModelAnalysis
-                            && source.role === 'user'
-                            && !suppressUiTemplateCorrection
-                            && source.uiTemplateCorrection) {
-                            content = `${BUILTIN_PROMPTS.buildMainModelUiTemplateCorrectionPrompt({
-                                failureSummary: source.uiTemplateCorrection.summary,
-                                failureReason: source.uiTemplateCorrection.reason
-                            })}\n\n${content.trimStart()}`;
-                        }
-                        return content.trim();
-                    };
-                    const cleanContent = sourceMessages
-                        .map(cleanSourceContent)
-                        .filter(Boolean)
-                        .join('\n\n');
-
-                    return {
-                        role: m.role === 'user' ? 'user' : 'assistant',
-                        name: m.name || (m.role === 'user' ? user.name : currentCharacter.value.name),
-                        // 总结前带上编号（清理引用标记之后再加），召回片段用同一编号，模型才能在正文里引用。
-                        content: Number.isInteger(m._memoryNo) ? `[M${m._memoryNo}]\n${cleanContent}` : cleanContent,
-                        _sourceIndexes: sourceIndexes,
-                        _contextFloor: m._contextFloor,
-                        _preventContextMerge: m._preventContextMerge === true,
-                        // 被记忆替换的楼层（总结和合并标记），查看器把它们算作记忆而不是原文。
-                        _classicMemory: m._classicMemory === true
-                    };
-                })
-                .filter(m => String(m.content || '').trim())
-            );
-            appendPendingUiTemplateCorrection(messages);
-            appendNextResponsePrompt(messages, {
-                cotEnabled: cotPresets.length > 0,
-                useThinkingTag,
-                writingStylePrompt: writingStylePresets
-                    .map(preset => preset.content
-                        .replace(/^\s*<writing_style>\s*/i, '')
-                        .replace(/\s*<\/writing_style>\s*$/i, ''))
-                .concat(/deepseek/i.test(requestModel) ? '正文最少700字。' : [])
-                    .join('\n\n')
-            });
-
-            // 世界书与其他提示处理完成后，再把召回附在最新用户消息末尾。
-            messages = injectContextMessages({
-                messages,
-                worldInfoGroups: wiGroups,
-                safeTargetLimit
-            });
-            if (activeToolDepth === 0) messages = appendActiveToolReminderToLatestUserMessage(messages);
-            messages = postprocessContextMessages(messages).map((message, index, array) => ({
-                ...message,
-                content: processRegex(message.content || '', {
-                    isPrompt: true,
-                    role: message.role,
-                    depth: array.length - 1 - index
-                })
-            }));
 
             let generatedAssistantMessageId = null;
             let assistantMessage = null;
@@ -5016,6 +4612,80 @@ const app = createApp({
             };
 
             try {
+                await forEachHistoryMessage(chatHistoryForContext, requestSignal, m => {
+                    const sourceIndexes = Array.isArray(m._sourceIndexes) ? m._sourceIndexes : [];
+                    const sourceMessages = sourceIndexes.length > 0
+                        ? sourceIndexes.map(sourceIndex => chatHistory.value[sourceIndex]).filter(source => source && source.role === m.role)
+                        : [m];
+                    const cleanSourceContent = (source) => {
+                        // Remove internal thinking/COT from history before sending, then restore only the retained recent blocks.
+                        const parsedData = parseMessage(source);
+                        let content = stripUiTemplateContextInjection(parsedData.main);
+                        if (!settings.uiTemplateEnabled || !settings.uiTemplateMainModelAnalysis) content = stripUiTemplateUpdateBlock(content);
+                        content = stripMemoryCitations(stripDisabledImageGenContext(stripNextResponsePrompt(content)));
+                        const recentThinking = source.role === 'assistant' ? recentThinkingByMessage.get(source) : '';
+                        if (recentThinking) content = `${wrapAnalysis(retainedThinkingTag, recentThinking)}${content}`;
+                        if (source === openingSourceMessage && openingThinking) content = `${openingThinking}${content}`;
+                        if (source.role === 'user') content = appendMessageImageDescriptions(source, content);
+                        if (settings.uiTemplateEnabled
+                            && settings.uiTemplateMainModelAnalysis
+                            && source.role === 'user'
+                            && !m._suppressUiTemplateCorrection
+                            && source.uiTemplateCorrection) {
+                            content = `${BUILTIN_PROMPTS.buildMainModelUiTemplateCorrectionPrompt({
+                                failureSummary: source.uiTemplateCorrection.summary,
+                                failureReason: source.uiTemplateCorrection.reason
+                            })}\n\n${content.trimStart()}`;
+                        }
+                        return content.trim();
+                    };
+                    const cleanContent = sourceMessages
+                        .map(cleanSourceContent)
+                        .filter(Boolean)
+                        .join('\n\n');
+
+                    if (!cleanContent && !Number.isInteger(m._memoryNo)) return;
+                    messages.push({
+                        role: m.role === 'user' ? 'user' : 'assistant',
+                        name: m.name || (m.role === 'user' ? user.name : currentCharacter.value.name),
+                        // 总结前带上编号（清理引用标记之后再加），召回片段用同一编号，模型才能在正文里引用。
+                        content: Number.isInteger(m._memoryNo) ? `[M${m._memoryNo}]\n${cleanContent}` : cleanContent,
+                        _sourceIndexes: sourceIndexes,
+                        _contextFloor: m._contextFloor,
+                        _preventContextMerge: m._preventContextMerge === true,
+                        // 被记忆替换的楼层（总结和合并标记），查看器把它们算作记忆而不是原文。
+                        _classicMemory: m._classicMemory === true
+                    });
+                });
+                appendPendingUiTemplateCorrection(messages);
+                appendNextResponsePrompt(messages, {
+                    cotEnabled: cotPresets.length > 0,
+                    useThinkingTag,
+                    writingStylePrompt: writingStylePresets
+                        .map(preset => preset.content
+                            .replace(/^\s*<writing_style>\s*/i, '')
+                            .replace(/\s*<\/writing_style>\s*$/i, ''))
+                        .concat(/deepseek/i.test(requestModel) ? '正文最少700字。' : [])
+                        .join('\n\n')
+                });
+
+                // 世界书与其他提示处理完成后，再把召回附在最新用户消息末尾。
+                messages = injectContextMessages({
+                    messages,
+                    worldInfoGroups: wiGroups,
+                    safeTargetLimit
+                });
+                if (activeToolDepth === 0) messages = appendActiveToolReminderToLatestUserMessage(messages);
+                messages = postprocessContextMessages(messages);
+                await forEachHistoryMessage(messages, requestSignal, (message, index) => {
+                    message.content = processRegex(message.content, {
+                        isPrompt: true,
+                        message,
+                        role: message.role,
+                        depth: messages.length - 1 - index
+                    });
+                });
+
                 // 召回与主请求共用取消处理，避免停止时遗漏状态和计时器的清理。
                 if (memorySettings.enabled && memorySettings.mode === MEMORY_MODE_ENHANCED) {
                     const recalled = await selectEnhancedMemories(requestSignal);
@@ -5042,7 +4712,7 @@ const app = createApp({
                 // 必须在正则、角色合并和记忆处理之后追加，保留 tool_call_id 及服务端签名。
                 messages.push(...activeToolMessages);
                 // 上下文查看器的数据只给弹窗用，长对话里整理一次要上百毫秒，等请求发出后再做。
-                const contextViewerInput = { messages, budgetedEntries, triggeredEntries, postprocessedChatHistory, worldInfoSettings };
+                const contextViewerInput = { messages, budgetedEntries, triggeredEntries, postprocessedChatHistory, worldInfoSettings, getHistoryContent };
                 const inputPrompt = inputIndex >= 0 ? messages[inputIndex].content : '';
                 const apiMessages = messages.map(({ role, name, content, _sourceIndexes, tool_calls, tool_call_id, reasoning_content, reasoning, reasoning_details, extra_content }) => ({
                     role,
@@ -5221,7 +4891,7 @@ const app = createApp({
                     && !toolResponse
                     && ((settings.uiTemplateEnabled && generatedAssistantMessageId)
                         || memorySettings.enabled);
-                const hasCompletedTurns = !activeToolContinued && needsPostGenerationTurns && buildConversationTurnSnapshot().turns.length > 0;
+                const hasCompletedTurns = !activeToolContinued && needsPostGenerationTurns && chatRoundStats.value.turns > 0;
 
                 if (hasCompletedTurns && settings.uiTemplateEnabled && generatedAssistantMessageId && !settings.uiTemplateMainModelAnalysis) {
                     nextTick(() => {
@@ -5250,7 +4920,7 @@ const app = createApp({
                 ? indexes.map(index => chatHistory.value[index]).filter(source => source?.role === message.role)
                 : [message];
             return sources.map(source => appendMessageImageDescriptions(source,
-                stripMemoryCitations(stripNextResponsePrompt(stripUiTemplateContextInjection(parseCot(source.content || '').main)))
+                stripMemoryCitations(stripNextResponsePrompt(stripUiTemplateContextInjection(parseMessage(source).main)))
             )).filter(Boolean).join('\n\n');
         };
 
@@ -5263,20 +4933,20 @@ const app = createApp({
         };
 
         const ensureConversationMessageIds = async () => {
-            const snapshot = buildConversationTurnSnapshot(chatHistory.value, { includeSystem: false });
+            const history = Vue.toRaw(chatHistory.value);
+            const snapshot = buildConversationTurnSnapshot(history);
             let changed = false;
             snapshot.turns.forEach(turnInfo => {
                 turnInfo.sourceIndexes.forEach(index => {
-                    const message = chatHistory.value[index];
-                    if (!message || !['user', 'assistant'].includes(message.role) || message.id) return;
-                    message.id = generateUUID();
+                    const message = history[index];
+                    if (message?.id || !['user', 'assistant'].includes(message?.role)) return;
+                    chatHistory.value[index].id = generateUUID();
                     changed = true;
                 });
             });
-            if (changed) await saveChatHistoryNow();
-            return changed
-                ? buildConversationTurnSnapshot(chatHistory.value, { includeSystem: false })
-                : snapshot;
+            if (!changed) return snapshot;
+            await saveChatHistoryNow();
+            return buildConversationTurnSnapshot();
         };
 
         const hasClassicMemoryForJob = (job) => {
@@ -5288,15 +4958,36 @@ const app = createApp({
             });
         };
 
-        const buildClassicSummaryJob = (snapshot, targetIndex) => {
+        const getPendingClassicJobs = async (snapshot, count, signal) => {
+            const summarized = new Set();
+            for (const memory of classicMemories.value) {
+                for (const id of memory.sourceAssistantIds || []) summarized.add(id);
+            }
+            const jobs = [];
+            const history = Vue.toRaw(chatHistory.value);
+            // 相邻的总结任务会重复读取前三轮，同一批只清理一次。
+            const texts = new Map();
+            const read = message => {
+                if (!texts.has(message)) texts.set(message, getMemoryMessageText(message));
+                return texts.get(message);
+            };
+            await forEachHistoryMessage(snapshot.turns.slice(0, count), signal, (turn, i) => {
+                if (turn.assistant._sourceIndexes.some(index => summarized.has(history[index]?.id))) return;
+                const job = buildClassicSummaryJob(snapshot, i, read);
+                if (job) jobs.push(job);
+            });
+            return jobs;
+        };
+
+        const buildClassicSummaryJob = (snapshot, targetIndex, read = getMemoryMessageText) => {
             const turns = snapshot.turns;
             const targetTurn = turns[targetIndex];
             if (!targetTurn || !currentCharacter.value?.uuid) return null;
 
             const contextTurns = turns.slice(Math.max(0, targetIndex - 3), targetIndex + 1).map(turnInfo => ({
                 turn: turnInfo.turn,
-                userContent: getMemoryMessageText(turnInfo.user),
-                assistantContent: getMemoryMessageText(turnInfo.assistant),
+                userContent: read(turnInfo.user),
+                assistantContent: read(turnInfo.assistant),
                 isTarget: turnInfo === targetTurn
             }));
             const targetContext = contextTurns[contextTurns.length - 1];
@@ -5396,10 +5087,9 @@ const app = createApp({
                 .filter(sourceMemory => Number(sourceMemory.turn) <= lastTurn);
         });
 
-        const getEligibleClassicSecondaryGroups = (totalTurns, memories = classicMemories.value) => {
+        const getEligibleClassicSecondaryGroups = (turns, totalTurns, memories = classicMemories.value) => {
             const compressionLimit = Math.max(0, Number(totalTurns) - CLASSIC_SECONDARY_KEEP_TURNS);
             if (compressionLimit < CLASSIC_SECONDARY_GROUP_SIZE) return [];
-            const { turns } = buildConversationTurnSnapshot(chatHistory.value, { includeSystem: false });
             const byTurn = new Map();
             memories.forEach(memory => {
                 const turn = Number(memory?.turn);
@@ -5408,19 +5098,20 @@ const app = createApp({
             const groups = [];
             for (let start = 1; start + CLASSIC_SECONDARY_GROUP_SIZE - 1 <= compressionLimit; start += CLASSIC_SECONDARY_GROUP_SIZE) {
                 const group = Array.from({ length: CLASSIC_SECONDARY_GROUP_SIZE }, (_, offset) => byTurn.get(start + offset));
+                const summaries = group.filter(Boolean);
+                if (summaries.length < 2) continue;
                 // 仅跳过确认没有正文的空轮；有正文却缺总结的轮次必须先补录。
                 const complete = group.every((memory, offset) => {
                     const turnInfo = turns[start + offset - 1];
                     return memory || (turnInfo && !getMemoryMessageText(turnInfo.assistant).trim());
                 });
-                const summaries = group.filter(Boolean);
-                if (complete && summaries.length > 1) groups.push(summaries);
+                if (complete) groups.push(summaries);
             }
             return groups;
         };
 
-        const compressEligibleClassicMemories = async (totalTurns, signal, interactive = false, onProgress) => {
-            const groups = getEligibleClassicSecondaryGroups(totalTurns);
+        const compressEligibleClassicMemories = async (turns, signal, interactive = false, onProgress) => {
+            const groups = getEligibleClassicSecondaryGroups(turns, turns.length);
             if (!groups.length) return;
             const characterId = currentCharacter.value?.uuid;
             const storyScopeId = getCurrentStoryBranchScopeId();
@@ -5680,11 +5371,10 @@ const app = createApp({
             const model = getMemoryEmbeddingModel();
             const apiUrl = settings.apiUrl;
             const messagesById = new Map(chatHistory.value.filter(message => message.id).map(message => [message.id, message]));
-            const turnsByNumber = new Map(snapshot.turns.map(turn => [turn.turn, turn]));
             return sources.map(memory => {
                 const inputs = (memory.sourceUserIds || []).map(id => messagesById.get(id))
                     .filter(message => message?.role === 'user').map(message => String(message.content || ''));
-                const turn = turnsByNumber.get(Number(memory.turn));
+                const turn = snapshot.turns[Number(memory.turn) - 1];
                 const sourceUserText = inputs.length ? inputs.join('\n\n')
                     : memory.sourceUserText || String(turn?.user?.content || '');
                 return { memory, sourceUserText };
@@ -5737,7 +5427,7 @@ const app = createApp({
         const selectEnhancedMemories = async signal => {
             const sources = getSummarySources(classicMemories.value).filter(memory => hasCurrentSummaryEmbedding(memory));
             if (!sources.length) return [];
-            const latestUser = [...chatHistory.value].reverse().find(message => message.role === 'user');
+            const latestUser = chatHistory.value.findLast(message => message.role === 'user');
             const query = String(latestUser?.content || '').trim();
             if (!query) return [];
             const epoch = _classicExtractionEpoch;
@@ -5749,13 +5439,15 @@ const app = createApp({
                 const [queryVector] = await requestMemoryEmbeddings([query], signal);
                 if (!isCurrent()) return [];
                 const selected = [];
+                let sliceStart = performance.now();
                 for (let index = 0; index < sources.length; index++) {
                     const memory = sources[index];
                     const score = cosineSimilarity(queryVector, getSummaryEmbedding(memory));
                     if (score >= SUMMARY_RECALL_MIN_SIMILARITY) selected.push({ ...memory, score });
-                    if (index > 0 && index % 256 === 0) {
+                    if (index % 256 === 255 && performance.now() - sliceStart >= 6) {
                         await yieldToUi();
                         if (!isCurrent()) return [];
+                        sliceStart = performance.now();
                     }
                 }
                 return selected.sort((a, b) => b.score - a.score || a.turn - b.turn)
@@ -5784,7 +5476,7 @@ const app = createApp({
 
         const getKeywordToolMessageText = (message) => {
             if (!message || typeof message.content !== 'string') return '';
-            const parsedData = parseCot(message.content || '');
+            const parsedData = parseCot(getHistoryContent(message));
             const cleanMain = stripUiTemplateContextInjection(parsedData.main || '');
             return trimMemoryText(stripMemoryCitations(stripDisabledImageGenContext(stripNextResponsePrompt(stripUiTemplateUpdateBlock(cleanMain)))), 5000);
         };
@@ -5802,12 +5494,12 @@ const app = createApp({
             return `${start > 0 ? '...' : ''}${source.slice(start, end).trim()}${end < source.length ? '...' : ''}`;
         };
 
-        const searchDialogueByKeywordForTool = (query, limit, options = {}) => {
+        const searchDialogueByKeywordForTool = async (query, limit, options = {}) => {
             const terms = extractKeywordToolTerms(query);
             if (terms.length === 0) return [];
             const lowerTerms = terms.map(term => term.toLowerCase());
-            const messages = getPostprocessedChatMessages(chatHistory.value, { includeSystem: false });
-            const snapshot = buildConversationTurnSnapshot(messages, { alreadyPostprocessed: true });
+            const snapshot = buildConversationTurnSnapshot();
+            const { messages } = snapshot;
             const turnByMessageIndex = new Map();
             snapshot.turns.forEach(turnInfo => {
                 turnInfo.messageIndexes.forEach(messageIndex => {
@@ -5815,39 +5507,43 @@ const app = createApp({
                 });
             });
 
+            const count = Math.trunc(Math.max(ACTIVE_TOOL_MIN_RESULT_COUNT,
+                Math.min(ACTIVE_TOOL_MAX_RESULT_COUNT, Number(limit) || ACTIVE_TOOL_DEFAULT_RESULT_COUNT)));
             const scored = [];
-            messages.forEach((message, index) => {
-                if (!message || message.role === 'system') return;
-                if (options.excludeMessageId && message.id === options.excludeMessageId) return;
+            let perfect = 0;
+            // 同分优先最近的楼层。已经找到足量满分结果后，更早的记录无需再读。
+            await forEachHistoryMessage(messages.slice().reverse(), options.signal, (message, offset) => {
+                if (message.role === 'system' || (options.excludeMessageId && message.id === options.excludeMessageId)) return;
                 const text = getKeywordToolMessageText(message);
                 if (!text || isRoleMemoryContextContent(text)) return;
 
                 const lowerText = text.toLowerCase();
-                const matchedTerms = terms.filter((term, termIndex) => lowerText.includes(lowerTerms[termIndex]));
-                if (matchedTerms.length === 0) return;
-
-                const fullQueryMatched = lowerText.includes(lowerTerms[0]);
-                const roleLabel = message.role === 'user' ? '用户' : '角色卡';
-                const speaker = message.name || (message.role === 'user' ? user.name : currentCharacter.value?.name) || roleLabel;
-                scored.push({
-                    turn: turnByMessageIndex.get(index) || getConversationTurnAtIndexFromSnapshot(snapshot, index) || '?',
-                    role: message.role,
-                    speaker,
-                    matchedTerms,
-                    score: (fullQueryMatched ? 100 : 0) + matchedTerms.length,
-                    messageIndex: index,
-                    dialogueText: `${roleLabel}：${buildKeywordToolSnippet(text, matchedTerms)}`
-                });
+                const matchedTerms = terms.filter((term, index) => lowerText.includes(lowerTerms[index]));
+                if (!matchedTerms.length) return;
+                const score = (matchedTerms[0] === terms[0] ? 100 : 0) + matchedTerms.length;
+                scored.push({ score, matchedTerms, messageIndex: messages.length - 1 - offset });
+                if (matchedTerms.length === terms.length && ++perfect === count) return false;
             });
 
             return scored
-                .sort((a, b) => {
-                    const scoreDiff = b.score - a.score;
-                    if (scoreDiff !== 0) return scoreDiff;
-                    return b.messageIndex - a.messageIndex;
-                })
-                .slice(0, Math.max(ACTIVE_TOOL_MIN_RESULT_COUNT, Math.min(ACTIVE_TOOL_MAX_RESULT_COUNT, Number(limit) || ACTIVE_TOOL_DEFAULT_RESULT_COUNT)))
-                .sort((a, b) => a.messageIndex - b.messageIndex);
+                .sort((a, b) => b.score - a.score || b.messageIndex - a.messageIndex)
+                .slice(0, count)
+                .sort((a, b) => a.messageIndex - b.messageIndex)
+                .map(({ score, matchedTerms, messageIndex }) => {
+                    const message = messages[messageIndex];
+                    const text = getKeywordToolMessageText(message);
+                    const roleLabel = message.role === 'user' ? '用户' : '角色卡';
+                    const speaker = message.name || (message.role === 'user' ? user.name : currentCharacter.value?.name) || roleLabel;
+                    return {
+                        turn: turnByMessageIndex.get(messageIndex) || getConversationTurnAtIndexFromSnapshot(snapshot, messageIndex) || '?',
+                        role: message.role,
+                        speaker,
+                        matchedTerms,
+                        score,
+                        messageIndex,
+                        dialogueText: `${roleLabel}：${buildKeywordToolSnippet(text, matchedTerms)}`
+                    };
+                });
         };
 
         const buildAnysearchErrorMessage = (error, action = 'search') => {
@@ -6213,32 +5909,23 @@ const app = createApp({
             return null;
         };
 
-        const getToolCallReasoningParts = (toolCalls) => (Array.isArray(toolCalls) ? toolCalls : [])
-            .map(item => String(item?.reasoning || '').trim())
-            .filter(Boolean)
-            .filter((text, index, items) => items.indexOf(text) === index);
-
-        const getAssistantReasoningText = (message) => {
-            const parts = [];
-            const seen = new Set();
-            const appendPart = (value) => {
-                const text = String(value || '').trim();
-                if (!text || seen.has(text)) return;
-                seen.add(text);
-                parts.push(text);
+        const getAssistantReasoningText = message => {
+            const parts = new Set();
+            const add = item => {
+                const text = String(item?.reasoning || '').trim();
+                if (text) parts.add(text);
             };
-
-            appendPart(message?.reasoning);
-            getToolCallReasoningParts(message?.toolCalls).forEach(appendPart);
-            return parts.join('\n\n');
+            add(message);
+            if (Array.isArray(message?.toolCalls)) message.toolCalls.forEach(add);
+            return [...parts].join('\n\n');
         };
 
         const hasThinkingOrTools = (message) => {
             if (!message) return false;
             return !!(
-                getAssistantReasoningText(message)
+                String(message.reasoning || '').trim()
                 || (Array.isArray(message.toolCalls) && message.toolCalls.length > 0)
-                || (parseCot(message.content || '').cot)
+                || parseMessage(message).cot
             );
         };
 
@@ -6246,7 +5933,7 @@ const app = createApp({
             const isLast = chatHistory.value[chatHistory.value.length - 1] === message;
             if (isLast && isThinking.value) return true;
             if (getCurrentThinkingToolCall(message)) return true;
-            const cotInfo = parseCot(message.content || '');
+            const cotInfo = parseMessage(message);
             if (isLast && isGenerating.value && cotInfo.cot && !cotInfo.isFinished) {
                 return true;
             }
@@ -6261,16 +5948,16 @@ const app = createApp({
         const toggleThinkingSummary = (message) => {
             if (!message) return;
             message.isSummaryOpen = !isThinkingSummaryOpen(message);
-            saveChatHistoryNow();
+            scheduleChatHistorySave();
         };
 
         const markThinkingSummaryDetailOpened = (message, event) => {
-            if (!message || !event?.target?.open) return;
+            if (!event.target.open || message.hasOpenedSummaryDetail) return;
             message.hasOpenedSummaryDetail = true;
             if (message.isSummaryOpen === undefined && isMessageThinkingOrRunning(message)) {
                 message.isSummaryOpen = true;
             }
-            saveChatHistoryNow();
+            scheduleChatHistorySave();
         };
 
         const getToolCallStepText = (toolCall) => {
@@ -6284,7 +5971,7 @@ const app = createApp({
             const steps = [];
             const isLastMessage = chatHistory.value[chatHistory.value.length - 1] === message;
             const isGeneratingMessage = isLastMessage && isGenerating.value;
-            const cotInfo = parseCot(message.content || '');
+            const cotInfo = parseMessage(message);
 
             // 1. 初始原生思考
             const reasoningText = getAssistantReasoningText(message);
@@ -6365,7 +6052,7 @@ const app = createApp({
                             ? [generateRandomResultForTool(toolCall)]
                             : isWebActiveTool(toolCall.tool)
                                 ? await searchWebByAnysearchForTool(toolCall.query, toolCall.tool, toolAbort.signal)
-                                : searchDialogueByKeywordForTool(toolCall.query, toolCall.tool.resultCount, { excludeMessageId: assistantMessage.id });
+                                : await searchDialogueByKeywordForTool(toolCall.query, toolCall.tool.resultCount, { excludeMessageId: assistantMessage.id, signal: toolAbort.signal });
                         if (toolAbort.signal.aborted) throw createAbortReason();
                         payload = {
                             status: results.length ? 'ok' : 'empty',
@@ -6509,15 +6196,12 @@ const app = createApp({
                     const safeTurnCount = isConversationBusy.value
                         ? Math.max(0, snapshot.turns.length - 1)
                         : snapshot.turns.length;
-                    const jobs = snapshot.turns
-                        .slice(0, safeTurnCount)
-                        .map((_, index) => buildClassicSummaryJob(snapshot, index))
-                        .filter(job => job && !hasClassicMemoryForJob(job));
+                    const jobs = await getPendingClassicJobs(snapshot, safeTurnCount, batchController.signal);
                     const remaining = {
                         summary: jobs.length,
                         vector: memorySettings.mode === MEMORY_MODE_ENHANCED
                             ? getSummaryEmbeddingJobs(snapshot).length + jobs.length : 0,
-                        secondary: getEligibleClassicSecondaryGroups(safeTurnCount, [...classicMemories.value, ...jobs]).length
+                        secondary: getEligibleClassicSecondaryGroups(snapshot.turns, safeTurnCount, [...classicMemories.value, ...jobs]).length
                     };
                     progress.stages.forEach(stage => { stage.total = stage.current + remaining[stage.key]; });
                     const reportSummary = stageProgress('summary');
@@ -6569,7 +6253,7 @@ const app = createApp({
                         await waitForMemoryConversationIdle(batchController.signal);
                         continue;
                     }
-                    const currentTurnCount = buildConversationTurnSnapshot(chatHistory.value, { includeSystem: false }).turns.length;
+                    const currentTurnCount = chatRoundStats.value.turns;
                     if (jobs.length > 0 || _classicBatchRescanRequested || currentTurnCount !== safeTurnCount) continue;
                     if (memorySettings.mode === MEMORY_MODE_ENHANCED) {
                         await indexSummaryMemories(snapshot, batchController.signal, undefined,
@@ -6577,7 +6261,7 @@ const app = createApp({
                     }
                     if (_classicBatchExtractAbort !== batchController || batchController.signal.aborted) break;
                     await compressEligibleClassicMemories(
-                        currentTurnCount,
+                        snapshot.turns,
                         batchController.signal,
                         manual,
                         stageProgress('secondary')
@@ -6588,11 +6272,7 @@ const app = createApp({
                         await waitForMemoryConversationIdle(batchController.signal);
                         continue;
                     }
-                    const finalTurnCount = buildConversationTurnSnapshot(
-                        chatHistory.value,
-                        { includeSystem: false }
-                    ).turns.length;
-                    if (_classicBatchRescanRequested || finalTurnCount !== currentTurnCount) continue;
+                    if (_classicBatchRescanRequested || chatRoundStats.value.turns !== currentTurnCount) continue;
                     break;
                 }
 
@@ -6999,31 +6679,24 @@ const app = createApp({
         };
 
         const enforceSpecialRules = () => {
-            const imageGenToken = settings.imageGenKey.trim();
-            const baseUrl = IMAGE_GEN_BASE_URL;
-
-            // 1. NAI画图正则 (统一版本)
+            // 1. NAI画图正则
             const imageGenRegexName = 'NAI画图正则';
-            const targetArtists = cardUtils.getImageStyleArtists(settings.imageStyle, settings.customImageArtists);
-
-            const encodedTargetArtists = encodeURIComponent(targetArtists);
-            const imageRequestUrl = `${baseUrl}/generate?tag=$1&token=${encodeURIComponent(imageGenToken)}&model=${settings.imageModel}&artist=${encodedTargetArtists}&size=${settings.imageSize}&steps=40&scale=6&cfg=0&sampler=k_dpmpp_2m_sde&negative={{{{bad anatomy}}}},{bad feet},bad hands,{{{bad proportions}}},{blurry},cloned face,cropped,{{{deformed}}},{{{disfigured}}},error,{{{extra arms}}},{extra digit},{{{extra legs}}},extra limbs,{{extra limbs}},{fewer digits},{{{fused fingers}}},gross proportions,ink eyes,ink hair,jpeg artifacts,{{{{long neck}}}},low quality,{malformed limbs},{{missing arms}},{missing fingers}},{{missing legs}},{{{more than 2 nipples}}},mutated hands,{{{mutation}}},normal quality,owres,{{poorly drawn face}},{{poorly drawn hands}},reen eyes,signature,text,{{too many fingers}},{{{ugly}}},username,uta,watermark,worst quality,{{{more than 2 legs}}},awkward hand sign,weird hand gesture,contorted hand,unnatural finger pose,deformed hand gesture,{shaka},{hang loose},{{rock on}},{shaka sign}&nocache=0&noise_schedule=karras`;
             const imageGenRegexContent = {
                 name: imageGenRegexName,
                 regex: getImageTagRegex().toString(),
-            replacement: `<div class="generated-image-card is-generating" data-image-request="${imageRequestUrl}" style="width:100%;height:auto;max-width:100%;box-sizing:border-box;padding:2px;border:1px solid rgba(255,255,255,.58);background:transparent;position:relative;border-radius:12px;overflow:hidden;display:flex;justify-content:center;align-items:center;box-shadow:0 4px 14px rgba(148,163,184,.06)"><img alt="" style="max-width:100%;height:100%;width:100%;display:block;object-fit:contain;border-radius:9px;transition:transform .3s ease"><div class="generated-image-progress" aria-live="polite"><svg class="generated-image-spinner" viewBox="0 0 50 50" aria-hidden="true"><circle class="generated-image-spinner-path" cx="25" cy="25" r="20" fill="none" stroke-width="2"></circle></svg><span class="generated-image-progress-label">等待生成</span><span class="generated-image-progress-track"><i class="generated-image-progress-bar"></i></span></div><button type="button" class="generated-image-reroll" title="重新生成图片" aria-label="重新生成图片"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></button></div>`,
+                replacement: `<div class="generated-image-card is-generating" data-image-tag="$1" style="width:100%;height:auto;max-width:100%;box-sizing:border-box;padding:2px;border:1px solid rgba(255,255,255,.58);background:transparent;position:relative;border-radius:12px;overflow:hidden;display:flex;justify-content:center;align-items:center;box-shadow:0 4px 14px rgba(148,163,184,.06)"><img alt="" style="max-width:100%;height:100%;width:100%;display:block;object-fit:contain;border-radius:9px;transition:transform .3s ease"><div class="generated-image-progress" aria-live="polite"><svg class="generated-image-spinner" viewBox="0 0 50 50" aria-hidden="true"><circle class="generated-image-spinner-path" cx="25" cy="25" r="20" fill="none" stroke-width="2"></circle></svg><span class="generated-image-progress-label">等待生成</span><span class="generated-image-progress-track"><i class="generated-image-progress-bar"></i></span></div><button type="button" class="generated-image-reroll" title="重新生成图片" aria-label="重新生成图片"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></button></div>`,
                 placement: [2],
                 markdownOnly: true,
                 promptOnly: false,
                 scope: 'global',
-                enabled: false // Default closed
+                enabled: isAutoImageGenEnabled.value
             };
             // 查找当前是否已存在新命名的正则
             const newRegexIndex = regexScripts.value.findIndex(r => r.name === imageGenRegexName);
 
             if (newRegexIndex !== -1) {
                 // 如果已存在，保留目前的启用状态并更新内容
-                imageGenRegexContent.enabled = regexScripts.value[newRegexIndex].enabled;
+                imageGenRegexContent.enabled ||= regexScripts.value[newRegexIndex].enabled;
                 regexScripts.value.splice(newRegexIndex, 1);
             }
 
@@ -7059,10 +6732,7 @@ const app = createApp({
         };
 
         watch(() => settings.imageGenKey, () => {
-            enforceSpecialRules();
-            if (isAutoImageGenEnabled.value) {
-                updateImageGenRegexState({ enableRegex: true });
-            }
+            if (!_initComplete) return; // 恢复密钥时，全局资料还没有读完。
             saveData();
             fetchQuota();
         });
@@ -7097,73 +6767,10 @@ const app = createApp({
             content: char.first_mes
         }] : [];
 
-        const snapshotProvider = async () => {
-            const branchesByCharacter = new Map();
-            for (const character of characters.value) {
-                if (!character?.uuid) continue;
-                const state = await readStoryBranchesForCharacter(character);
-                branchesByCharacter.set(character.uuid, state.branches);
-            }
-            const snapshotCharacters = await Promise.all(characters.value.map(async character => {
-                const char = character || {};
-                const branches = branchesByCharacter.get(char.uuid) || [];
-                return {
-                    uuid: char.uuid,
-                    sourceId: char.uuid,
-                    name: char.name,
-                    description: char.description,
-                    personality: char.personality,
-                    firstMessage: char.first_mes,
-                    creatorNotes: char.creator_notes,
-                    avatar: char.avatar,
-                    createdAt: char.createdAt,
-                    worldInfo: char.worldInfo,
-                    chats: await Promise.all(branches.map(async branch => {
-                        const scopeId = getStoryBranchScopeId(char.uuid, branch.id);
-                        const isActive = scopeId === getCurrentStoryBranchScopeId();
-                        const [messages, memories] = isActive
-                            ? [chatHistory.value, classicMemories.value]
-                            : await Promise.all([
-                                loadStoredChatHistory(char, null, scopeId),
-                                getScopedStoredValue('classic_memories', scopeId),
-                            ]);
-                        return {
-                            branchId: branch.id,
-                            name: branch.name,
-                            parentId: branch.parentId,
-                            createdAt: branch.createdAt,
-                            messages: cloneForStorage(messages || []),
-                            memories: cloneForStorage(numberClassicMemories(prepareClassicMemoriesForRuntime(memories))),
-                        };
-                    })),
-                };
-            }));
-            return {
-                characters: snapshotCharacters,
-                user,
-                settings,
-                memorySettings,
-                providers: [
-                    ...apiProviderOptions.map(({ id, name, apiUrl, icon }) => ({
-                        id, name, apiUrl, icon,
-                        apiKey: settings.apiProviderKeys?.[id] || '',
-                    })),
-                    {
-                        id: 'custom',
-                        name: '自定义',
-                        apiUrl: settings.customApiUrl || '',
-                        icon: '',
-                        apiKey: settings.apiProviderKeys?.custom || '',
-                    },
-                ],
-                globalWorldInfo: worldInfo.value,
-            };
-        };
-
         const getStoredChatHistoryWithRetry = async (id) => {
             for (let attempt = 1; attempt <= 3; attempt++) {
                 try {
-                    return await getScopedStoredValue('chat', id);
+                    return await getScopedStoredValue('chat', id, { track: true });
                 } catch (error) {
                     if (attempt === 3 || !isRetryableChatStorageError(error)) throw error;
                     await new Promise(resolve => setTimeout(resolve, attempt * 250));
@@ -7190,23 +6797,23 @@ const app = createApp({
 
         const saveStoryBranchesForCharacter = async (char = currentCharacter.value, branchState = {}) => {
             if (!char?.uuid) return;
-            if (!getMainDb()) await initDB();
             await setScopedStoredValue('branches', char.uuid, {
                 version: 1,
                 activeBranchId: branchState.activeBranchId ?? activeStoryBranchId.value,
-                branches: cloneForStorage(branchState.branches ?? storyBranches.value)
-            }, { clone: false });
+                branches: branchState.branches ?? storyBranches.value
+            });
         };
 
-        const saveStoryBranchesAndRuntime = (char, branchState) => Promise.all([
-            saveStoryBranchesForCharacter(char, branchState),
-            saveMemorySettingsNow(),
-            setStoredValue('global_ui_templates', globalUiTemplates.value),
-            saveCharactersNow()
+        const saveStoryBranchesAndRuntime = char => Promise.all([
+            saveStoryBranchesForCharacter(char),
+            setStoredValues({
+                characters: characters.value,
+                global_ui_templates: globalUiTemplates.value,
+                memory_settings: memorySettings
+            })
         ]);
 
         const readStoryBranchesForCharacter = async (char) => {
-            if (!getMainDb()) await initDB();
             const saved = await getScopedStoredValue('branches', char.uuid);
             const branches = normalizeStoryBranches(char, saved);
             const requestedActiveId = String(saved?.activeBranchId || STORY_BRANCH_MAIN_ID);
@@ -7222,19 +6829,13 @@ const app = createApp({
             return { activeBranchId, branches };
         };
 
-        const loadStoryBranchesForCharacter = async (char) => {
-            const branchState = await readStoryBranchesForCharacter(char);
-            storyBranches.value = branchState.branches;
-            activeStoryBranchId.value = branchState.activeBranchId;
-        };
-
         const updateCurrentStoryBranchSummary = () => {
             const branch = storyBranches.value.find(item => item.id === activeStoryBranchId.value);
             if (!branch) return;
             branch.updatedAt = Date.now();
-            branch.floorCount = postprocessChatHistory(chatHistory.value, { includeSystem: false }).length;
-            branch.messageCount = chatHistory.value.filter(message => ['user', 'assistant'].includes(message?.role)).length;
-            branch.wordCount = getConversationBodyLength(chatHistory.value);
+            branch.floorCount = chatRoundStats.value.floors;
+            branch.messageCount = chatRoundStats.value.messageCount;
+            branch.wordCount = conversationBodyLength.value;
         };
 
         const clearStoryBranchTransientContext = () => {
@@ -7243,11 +6844,12 @@ const app = createApp({
             resetActiveToolResultContext();
         };
 
-        const saveCurrentStoryBranchState = async (switchEpoch = null) => {
+        const saveCurrentStoryBranchState = async (switchEpoch = _characterSwitchEpoch) => {
             const char = currentCharacter.value;
             const storyScopeId = getCurrentStoryBranchScopeId();
             if (!char?.uuid || !storyScopeId) return true;
-            const isCurrentRequest = () => switchEpoch === null || switchEpoch === _characterSwitchEpoch;
+            const isCurrentRequest = () => switchEpoch === _characterSwitchEpoch
+                && storyScopeId === getCurrentStoryBranchScopeId();
             if (retryingClassicMemoryId.value) {
                 showToast('请等待当前总结记忆重试完成后再切换分支', 'warning');
                 return false;
@@ -7256,27 +6858,19 @@ const app = createApp({
                 stopGeneration();
                 const stopped = await waitForConversationIdle();
                 if (!stopped) {
-                    showToast('正在停止生成，请稍后再切换分支', 'warning');
+                    showToast('正在停止生成，请稍后再切换', 'warning');
                     return false;
                 }
             }
             if (!isCurrentRequest()) return false;
             abortConversationBackgroundWork();
-            await flushPendingChatHistorySave();
-            if (!isCurrentRequest()) return false;
             updateCurrentStoryBranchSummary();
-            const historySource = chatHistory.value;
-            const classicMemorySource = classicMemories.value;
-            const branchState = {
-                activeBranchId: activeStoryBranchId.value,
-                branches: cloneForStorage(storyBranches.value)
-            };
             saveGlobalUiTemplateRuntimeForCharacter();
-            await saveChatHistoryNow(storyScopeId, historySource);
-            await saveClassicMemoriesNow(storyScopeId, classicMemorySource);
+            if (!await saveChatHistoryNow(storyScopeId) || !isCurrentRequest()) return false;
+            await saveClassicMemoriesNow(storyScopeId);
             if (!isCurrentRequest()) return false;
-            await saveStoryBranchesAndRuntime(char, branchState);
-            return true;
+            await saveStoryBranchesAndRuntime(char);
+            return isCurrentRequest();
         };
 
         const selectStoryBranchNode = (branchId) => {
@@ -7417,8 +7011,6 @@ const app = createApp({
                 ]);
                 const storedClassicMemories = Array.isArray(sourceClassicMemories) ? sourceClassicMemories : [];
                 let sourceChatHistory = loadedChatHistory;
-                let branchClassicMemories = storedClassicMemories;
-                let forkTurn = null;
                 if (forkFromMessage) {
                     const sourceIndex = forkMessageId
                         ? loadedChatHistory.findIndex(message => message?.id === forkMessageId)
@@ -7427,14 +7019,14 @@ const app = createApp({
                         throw new Error('目标消息已发生变化，请重试');
                     }
                     sourceChatHistory = loadedChatHistory.slice(0, sourceIndex + 1);
-                    forkTurn = buildConversationTurnSnapshot(sourceChatHistory, { includeSystem: false }).turns.length;
-                    branchClassicMemories = trimClassicMemoriesToTurn(storedClassicMemories, forkTurn);
                 }
-                const floorCount = postprocessChatHistory(sourceChatHistory, { includeSystem: false }).length;
+                const { floors: floorCount, messageCount, turns: forkTurn } = getChatStats(sourceChatHistory);
+                const branchClassicMemories = forkFromMessage
+                    ? trimClassicMemoriesToTurn(storedClassicMemories, forkTurn) : storedClassicMemories;
                 const wordCount = getConversationBodyLength(sourceChatHistory);
 
-                await setScopedStoredValue('chat', branchScopeId, cloneForStorage(sourceChatHistory), { clone: false });
-                await setScopedStoredValue('classic_memories', branchScopeId, cloneForStorage(branchClassicMemories), { clone: false });
+                await setScopedStoredValue('chat', branchScopeId, sourceChatHistory, { clone: false });
+                await setScopedStoredValue('classic_memories', branchScopeId, branchClassicMemories, { clone: false });
 
                 getUiTemplatesForRuntime(char).forEach(template => {
                     if (!template.runtimeByCharacter || typeof template.runtimeByCharacter !== 'object') {
@@ -7463,7 +7055,7 @@ const app = createApp({
                     updatedAt: now,
                     forkFloor: floorCount,
                     floorCount,
-                    messageCount: sourceChatHistory.filter(message => ['user', 'assistant'].includes(message?.role)).length,
+                    messageCount,
                     wordCount
                 });
                 activeStoryBranchId.value = branchId;
@@ -7518,7 +7110,7 @@ const app = createApp({
                 const targetScopeId = getStoryBranchScopeId(char.uuid, branchId);
                 const [loadedChatHistory, savedClassicMemories] = await Promise.all([
                     loadStoredChatHistory(char, null, targetScopeId),
-                    getScopedStoredValue('classic_memories', targetScopeId)
+                    getScopedStoredValue('classic_memories', targetScopeId, { track: true })
                 ]);
 
                 _isApplyingCharacterScopedData = true;
@@ -7562,7 +7154,7 @@ const app = createApp({
             let summaryMemories = [];
             let summaryLoaded = false;
             try {
-                const savedMemories = await getScopedStoredValue('classic_memories', characterId);
+                const savedMemories = await getScopedStoredValue('classic_memories', characterId, { track: true });
                 summaryMemories = numberClassicMemories(prepareClassicMemoriesForRuntime(savedMemories));
                 summaryLoaded = true;
             } catch (error) {
@@ -7583,6 +7175,7 @@ const app = createApp({
         };
 
         const selectCharacter = async (index, isNewImport = false, { silent = false } = {}) => {
+            if (!_initComplete) return false;
             const char = characters.value[index];
             if (!char) {
                 showToast('角色不存在，无法读取聊天记录', 'error');
@@ -7604,22 +7197,7 @@ const app = createApp({
             await _characterSwitchSavePromise;
             if (!isLatestSwitch()) return;
 
-            if (isConversationBusy.value) {
-                stopGeneration();
-                const stopped = await waitForConversationIdle();
-                if (!isLatestSwitch()) return;
-                await saveChatHistoryNow(getCurrentStoryBranchScopeId(), chatHistory.value);
-                if (!isLatestSwitch()) return;
-                if (!stopped) {
-                    showToast('正在停止生成，请稍后再切换角色卡', 'warning');
-                    return;
-                }
-            }
-            await flushPendingChatHistorySave();
-            if (!isLatestSwitch()) return;
-            abortUiTemplateUpdate();
             const previousCharacterIndex = currentCharacterIndex.value;
-            abortClassicBatchExtraction();
             if (previousCharacterIndex !== -1 && !await saveCurrentStoryBranchState(switchEpoch)) return;
             if (!isLatestSwitch()) return;
 
@@ -7674,14 +7252,6 @@ const app = createApp({
             // Enforce special rules (Nai画图正则 & 自动生图)
             enforceSpecialRules();
 
-            // Sync image style rules
-            if (isAutoImageGenEnabled.value) {
-                const messages = updateImageGenRegexState({ enableRegex: true });
-                if (!silent && messages.length > 0) {
-                    showToast('已同步生图风格：' + messages.join('，'), 'success');
-                }
-            }
-
             if (!silent) {
                 currentView.value = 'chat';
                 await scrollChatToBottom();
@@ -7692,7 +7262,10 @@ const app = createApp({
                 if (isNewImport) showAutoImageGenModal.value = true;
             }
 
-            _characterSwitchSavePromise = setStoredValue('last_active_char', index);
+            _characterSwitchSavePromise = setStoredValue('last_active_char', index).catch(error => {
+                console.error('保存当前角色失败', error);
+                showToast('上次使用的角色未能保存', 'warning');
+            });
             await _characterSwitchSavePromise;
             return isLatestSwitch();
             } finally {
@@ -7812,142 +7385,6 @@ const app = createApp({
             return char;
         };
 
-        const importLuzzyRiSnapshot = async () => {
-            const bridge = window.LuzzyRiSnapshotNative;
-            if (!bridge || typeof bridge.readSnapshot !== 'function') {
-                showToast('未检测到 LuzzyRi 应用', 'warning');
-                return null;
-            }
-            const raw = bridge.readSnapshot();
-            if (!raw) {
-                showToast('没有读到 LuzzyRi 的数据，请确认 LuzzyRi 已安装并打开过一次', 'warning');
-                return null;
-            }
-            const result = await window.RPHubLuzzyRiImport.importSnapshot(raw, {
-                getScopedStoredValue,
-                setScopedStoredValue,
-                importProviders: async (providers) => {
-                    let added = 0;
-                    for (const provider of providers || []) {
-                        const apiUrl = String(provider?.apiUrl || '').trim();
-                        if (!apiUrl) continue;
-                        const name = String(provider?.name || '').trim() || 'LuzzyRi';
-                        const apiKey = String(provider?.apiKey || '');
-                        const matched = [...apiProviderOptions, ...customApiProviderOptions]
-                            .find(item => item.apiUrl && normalizeApiProviderUrl(item.apiUrl) === normalizeApiProviderUrl(apiUrl));
-                        if (matched) {
-                            if (!settings.apiProviderKeys[matched.id] && apiKey) {
-                                settings.apiProviderKeys[matched.id] = apiKey;
-                                added += 1;
-                            }
-                            continue;
-                        }
-                        settings.customApiUrl = apiUrl;
-                        if (!settings.apiProviderKeys.custom && apiKey) {
-                            settings.apiProviderKeys.custom = apiKey;
-                            added += 1;
-                        }
-                        break;
-                    }
-                    return added;
-                },
-                importCharacter: async (payload) => {
-                    const existingIndex = payload.existingUuid
-                        ? characters.value.findIndex(item => item.uuid === payload.existingUuid)
-                        : -1;
-                    const rawCard = {
-                        data: {
-                            name: payload.name,
-                            description: payload.description,
-                            personality: payload.personality,
-                            first_mes: payload.firstMessage,
-                            creator_notes: payload.creatorNotes,
-                            character_book: payload.worldInfo.length
-                                ? { entries: payload.worldInfo }
-                                : undefined
-                        }
-                    };
-                    const char = existingIndex >= 0
-                        ? await (async () => {
-                            const imported = cardUtils.parseImportedCharacterCard(rawCard);
-                            const target = characters.value[existingIndex];
-                            target.name = imported.name;
-                            target.description = imported.description;
-                            target.personality = imported.personality;
-                            target.first_mes = imported.first_mes;
-                            target.creator_notes = imported.creator_notes;
-                            target.worldInfo = imported.worldInfoEntries
-                                .map(entry => normalizeWorldInfoEntry({ ...entry, scope: 'character' }))
-                                .filter(entry => entry.scope !== 'global');
-                            if (payload.avatar) target.avatar = payload.avatar;
-                            await saveCharactersNow();
-                            return target;
-                        })()
-                        : await importCharacterData(rawCard, payload.avatar || null, {
-                            askImageGeneration: false,
-                            activate: false
-                        });
-                    if (!char) return null;
-                    const branches = payload.chats.map((chat, index) => {
-                        const branchId = index === 0 ? STORY_BRANCH_MAIN_ID : chat.branchId;
-                        return {
-                            id: branchId,
-                            name: chat.name,
-                            parentId: index === 0 ? null : (chat.parentId || STORY_BRANCH_MAIN_ID),
-                            createdAt: chat.createdAt,
-                            messages: chat.messages,
-                            memories: chat.memories
-                        };
-                    });
-                    for (const branch of branches) {
-                        const scopeId = getStoryBranchScopeId(char.uuid, branch.id);
-                        const existingChat = payload.existingUuid
-                            ? await getScopedStoredValue('chat', scopeId)
-                            : null;
-                        if (!Array.isArray(existingChat) || existingChat.length === 0) {
-                            await setScopedStoredValue('chat', scopeId, branch.messages, { clone: false });
-                        }
-                        const existingMemories = payload.existingUuid
-                            ? await getScopedStoredValue('classic_memories', scopeId)
-                            : null;
-                        if (branch.memories.length &&
-                            (!Array.isArray(existingMemories) || existingMemories.length === 0)
-                        ) {
-                            await setScopedStoredValue('classic_memories', scopeId, branch.memories, { clone: false });
-                        }
-                    }
-                    if (branches.length) {
-                        await saveStoryBranchesForCharacter(char, {
-                            activeBranchId: STORY_BRANCH_MAIN_ID,
-                            branches: branches.map(({ messages, memories, ...branch }) => branch)
-                        });
-                    }
-                    return char;
-                }
-            });
-            if (!result) return null;
-            const snapshot = window.RPHubLuzzyRiImport.parseSnapshot(raw);
-            if (snapshot?.user) {
-                const userName = String(snapshot.user.name || '').trim();
-                const userDescription = String(snapshot.user.description || '').trim();
-                const userPreferences = String(snapshot.user.preferences || '').trim();
-                user.name = userName || user.name;
-                user.description = userDescription || user.description;
-                user.preferences = userPreferences || user.preferences;
-                if (snapshot.user.avatar) user.avatar = String(snapshot.user.avatar);
-                if (snapshot.user.person === 'second' || snapshot.user.person === 'third') {
-                    applyPersonPresetSelection(snapshot.user.person);
-                }
-                await setStoredValue('user', user);
-            }
-            await saveCharactersNow();
-            showToast(
-                `已从 LuzzyRi 导入 ${result.characters} 个角色、${result.chats} 个分支、${result.memories} 条记忆、${result.providers} 个供应商密钥`,
-                'success'
-            );
-            return result;
-        };
-
         const importCharacter = (event) => {
             const file = event.target.files[0];
             if (!file) return;
@@ -8000,8 +7437,9 @@ const app = createApp({
                             importedBranches.forEach(branch => {
                                 if (!chatByBranch.has(branch.id)) throw new Error(`缺少分支“${branch.name}”的聊天记录`);
                                 const messages = chatByBranch.get(branch.id);
-                                branch.floorCount = postprocessChatHistory(messages, { includeSystem: false }).length;
-                                branch.messageCount = messages.filter(message => ['user', 'assistant'].includes(message.role)).length;
+                                const stats = getChatStats(messages);
+                                branch.floorCount = stats.floors;
+                                branch.messageCount = stats.messageCount;
                                 branch.wordCount = getConversationBodyLength(messages);
                             });
                             const importedIds = new Set(importedBranches.map(branch => branch.id));
@@ -8149,7 +7587,7 @@ const app = createApp({
                     }
                     return {
                         branchId: branch.id,
-                        messages: Array.isArray(messages) ? cloneForStorage(messages) : []
+                        messages: Array.isArray(messages) ? messages : []
                     };
                 }));
                 const totalMessages = branchChats.reduce((sum, branch) => sum + branch.messages.length, 0);
@@ -8161,10 +7599,11 @@ const app = createApp({
                 const chatByBranch = new Map(branchChats.map(branch => [branch.branchId, branch.messages]));
                 const branchMetadata = branches.map(branch => {
                     const messages = chatByBranch.get(branch.id);
+                    const { floors: floorCount, messageCount } = getChatStats(messages);
                     return {
                         ...branch,
-                        floorCount: postprocessChatHistory(messages, { includeSystem: false }).length,
-                        messageCount: messages.filter(message => ['user', 'assistant'].includes(message?.role)).length,
+                        floorCount,
+                        messageCount,
                         wordCount: getConversationBodyLength(messages)
                     };
                 });
@@ -8255,10 +7694,11 @@ const app = createApp({
 
         // Lifecycle
         onMounted(async () => {
+            document.addEventListener('visibilitychange', saveOnHide);
             document.addEventListener('fullscreenchange', syncChatFullscreenState);
             document.addEventListener('webkitfullscreenchange', syncChatFullscreenState);
 
-            await loadData();
+            if (!await loadData()) return;
             fetchQuota(); // Fetch quota after saved settings are loaded
 
             updateModalRef.value?.check(); // 必须在 loadData 之后检查，否则同步存储尚未加载
@@ -8402,66 +7842,17 @@ const app = createApp({
             ], syncDynamicPresetContent);
             removeLegacyUserRegex();
 
-            // Save enforced defaults immediately (仅保存预设/正则等结构性数据)
-            saveData({ saveMemories: false, saveCharacters: false });
+            // 等默认配置写完再恢复角色，避免未加载的空聊天覆盖历史。
+            await saveData({ saveChat: false, saveCharacters: false });
 
             // 初始化守卫解除：此后 saveData 才允许写入 user / memorySettings
             _initComplete = true;
 
-            // Restore Last Active Session
-            if (lastActiveCharacterId.value !== null && characters.value[lastActiveCharacterId.value]) {
-                // Restore character selection without clearing chat history (we load it from DB)
-                _isApplyingCharacterScopedData = true;
-                currentCharacterIndex.value = lastActiveCharacterId.value;
-                resetChatRenderWindow();
-                const char = characters.value[currentCharacterIndex.value];
-
-                // Load Chat History for this character
-                try {
-                    if (!char.uuid) {
-                        char.uuid = generateUUID();
-                        await saveCharactersNow();
-                    }
-                    await loadStoryBranchesForCharacter(char);
-                    chatHistory.value = await loadStoredChatHistory(
-                        char,
-                        currentCharacterIndex.value,
-                        getStoryBranchScopeId(char.uuid)
-                    );
-                } catch (error) {
-                    console.error('Error loading chat history on restore:', error);
-                    currentCharacterIndex.value = -1;
-                    _isApplyingCharacterScopedData = false;
-                    showToast('聊天记录恢复失败，原记录未被覆盖，请重新选择角色重试', 'error', 5000);
-                    return;
-                }
-                loadGlobalUiTemplateRuntimeForCharacter(char);
-
-                // Load Char Specifics
-                applyCharacterScopedResources(char);
-                finishApplyingCharacterScopedData();
-
-                if (char.recentGenerationTimes) recentGenerationTimes.value = JSON.parse(JSON.stringify(char.recentGenerationTimes));
-                else recentGenerationTimes.value = [];
-
-                await loadCharacterMemories(getStoryBranchScopeId(char.uuid), ' on restore');
-
-                // Enforce special rules (Nai画图正则 & 自动生图)
-                enforceSpecialRules();
-
-                // Sync image style rules
-                if (isAutoImageGenEnabled.value) {
-                    updateImageGenRegexState({ enableRegex: true });
-                }
-
-                await scrollChatToBottom();
-            } else if (characters.value.length > 0) {
-                // Fallback to first character if no last active
-                selectCharacter(0);
+            // 启动和手动切换走同一流程。读完聊天和记忆后才切换角色，较早的请求自动失效。
+            if (characters.value.length) {
+                const index = characters.value[lastActiveCharacterId.value] ? lastActiveCharacterId.value : 0;
+                if (await selectCharacter(index, false, { silent: true })) await scrollChatToBottom();
             }
-
-            window.RPHubMigrationSnapshot?.register(snapshotProvider);
-            window.RPHubMigrationSnapshot?.schedule();
 
             fetchModels();
 
@@ -8498,9 +7889,11 @@ const app = createApp({
 
         onBeforeUnmount(() => {
             activeSortable?.destroy();
+            historyRowObserver?.disconnect();
             generatedImageObserver?.disconnect();
             generatedImageTasks.clear();
             closeNavigation();
+            document.removeEventListener('visibilitychange', saveOnHide);
             document.removeEventListener('fullscreenchange', syncChatFullscreenState);
             document.removeEventListener('webkitfullscreenchange', syncChatFullscreenState);
             if (window.visualViewport) {
@@ -8513,14 +7906,15 @@ const app = createApp({
             clearTimeout(mobileKeyboardBlurTimer);
         });
         // 解析并截断生成的包含 HTML UI 的正文，避免闪屏问题
-        const processMainContent = (mainText, isGeneratingState) => {
-            mainText = stripUiTemplateUpdateBlock(mainText);
-            if (!isGeneratingState) return { text: mainText, showSpinner: false };
-            const imageStart = cardUtils.findLastUnprotectedMatch(mainText, /image###/gi)?.index ?? -1;
+        const streamingContent = computed(() => {
+            let mainText = stripUiTemplateUpdateBlock(parseCot(chatHistory.value.at(-1)?.content).main);
+            const imageStart = /image###/i.test(mainText)
+                ? cardUtils.findLastUnprotectedMatch(mainText, /image###/gi)?.index ?? -1 : -1;
             if (imageStart !== -1) {
                 const imageTail = mainText.slice(imageStart + 'image###'.length);
                 if (!imageTail.includes('###') && !/[\r\n]/.test(imageTail)) mainText = mainText.slice(0, imageStart);
             }
+            if (!/[<~`]/.test(mainText)) return { text: mainText, showSpinner: false };
             // 只暂存未闭合的 UI；完整面板及其后的正文可以继续流式展示。
             const uiTokens = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\r\n]*`|<!--[\s\S]*?(?:-->|$)|<(script|style)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)|<!doctype\b[^>]*(?:>|$)|<\/?[a-z][\w:-]*(?:[^"'<>]|"[^"]*(?:"|$)|'[^']*(?:'|$))*(>|$)/gi;
             const openTags = [];
@@ -8558,7 +7952,7 @@ const app = createApp({
                 }
             }
             return pendingStart < 0 ? { text: mainText, showSpinner: false } : waitForUi(pendingStart);
-        };
+        });
 
         const switchProfile = (id) => {
             const profile = userProfiles.value.find(p => p.uuid === id);
@@ -8624,31 +8018,20 @@ const app = createApp({
                 chatHistory.value.filter(message => message?.id).map(message => [message.id, message])
             );
             const currentTurnsByAssistantId = new Map();
-            const snapshot = buildConversationTurnSnapshot(chatHistory.value, { includeSystem: false });
-            snapshot.turns.forEach(turnInfo => {
+            buildConversationTurnSnapshot().turns.forEach(turnInfo => {
                 getClassicTurnSourceIds(turnInfo, 'assistant').forEach(id => currentTurnsByAssistantId.set(id, turnInfo.turn));
             });
             const getLiveLength = (ids, fallback) => {
                 const texts = (ids || [])
                     .map(id => messagesById.get(id))
                     .filter(Boolean)
-                    .map(message => parseCot(message.content || '').main);
+                    .map(message => parseMessage(message).main);
                 return texts.length
                     ? texts.reduce((total, text) => total + text.length, 0)
                     : parseCot(fallback || '').main.length;
             };
             const sortedMemories = [...classicMemories.value]
                 .map(memory => {
-                    const sourceMemories = isSecondaryClassicMemory(memory)
-                        ? getSecondaryClassicSourceMemories(memory)
-                        : [];
-                    const userFallback = memory.sourceUserText
-                        || sourceMemories.map(item => item.sourceUserText || '').filter(Boolean).join('\n\n');
-                    const assistantFallback = memory.sourceAssistantText
-                        || sourceMemories.map(item => item.sourceAssistantText || '').filter(Boolean).join('\n\n');
-                    const userChars = getLiveLength(memory.sourceUserIds, userFallback);
-                    const assistantChars = getLiveLength(memory.sourceAssistantIds, assistantFallback);
-                    const summaryChars = parseCot(memory.summary || '').main.length;
                     const liveTurns = (memory.sourceAssistantIds || [])
                         .map(id => currentTurnsByAssistantId.get(id))
                         .filter(Number.isFinite);
@@ -8659,6 +8042,22 @@ const app = createApp({
                     const displayTurnEnd = isSecondaryClassicMemory(memory)
                         ? (liveTurns.length ? Math.max(...liveTurns) : storedRange.end)
                         : displayTurnStart;
+                    return { memory, displayTurnStart, displayTurnEnd };
+                })
+                .sort((a, b) => b.displayTurnEnd - a.displayTurnEnd);
+            const start = (classicMemoryPage.value - 1) * LIST_PAGE_SIZE;
+            return sortedMemories.slice(start, start + LIST_PAGE_SIZE)
+                .map(({ memory, displayTurnStart, displayTurnEnd }) => {
+                    const sourceMemories = isSecondaryClassicMemory(memory)
+                        ? getSecondaryClassicSourceMemories(memory)
+                        : [];
+                    const userFallback = memory.sourceUserText
+                        || sourceMemories.map(item => item.sourceUserText || '').filter(Boolean).join('\n\n');
+                    const assistantFallback = memory.sourceAssistantText
+                        || sourceMemories.map(item => item.sourceAssistantText || '').filter(Boolean).join('\n\n');
+                    const userChars = getLiveLength(memory.sourceUserIds, userFallback);
+                    const assistantChars = getLiveLength(memory.sourceAssistantIds, assistantFallback);
+                    const summaryChars = parseCot(memory.summary || '').main.length;
                     return {
                         ...memory,
                         displayTurn: displayTurnEnd,
@@ -8669,10 +8068,7 @@ const app = createApp({
                             ? getClassicSecondaryMemoryMarker(memory).length + summaryChars
                             : userChars + summaryChars
                     };
-                })
-                .sort((a, b) => (b.displayTurnEnd || 0) - (a.displayTurnEnd || 0));
-            const start = (classicMemoryPage.value - 1) * LIST_PAGE_SIZE;
-            return sortedMemories.slice(start, start + LIST_PAGE_SIZE);
+                });
         });
         const memoryStats = computed(() => ({ activeTotal: classicMemories.value.length }));
 
@@ -8717,7 +8113,7 @@ const app = createApp({
 
         return {
             switchProfile, createNewProfile, deleteProfile, userProfiles, activeProfileId, showProfileDropdown,
-            processMainContent, replaceUserNamePlaceholder,
+            streamingContent, stripUiTemplateUpdateBlock, replaceUserNamePlaceholder,
             currentView, showDescriptionPanel, showModelSelector, modelSelectionTarget, openModelSelector, showChatModelSelector, showCharacterEditor, showAddCharacterMenu, showPresetEditor, showUiTemplateEditor,
             showActiveToolEditor,
             showExportModal, exportItems, selectedExportIndices, // Export Modal
@@ -8741,7 +8137,7 @@ const app = createApp({
             updateModalRef, latestUpdateConfig,
             showConfirmModal, confirmMessage, modelMode, isGeminiModel, isTruncationEnabled, isPresetEnabled, chatModelSlots, selectChatModelSlot, reasoningEffortSlider, reasoningEffortLabel, // Export for template
             isGenerating, isReceiving, isThinking, hasActiveToolInlineWork, isConversationBusy, activeToolContinuationMessageId, activeToolContinuationHasResponse, userInput, pendingCardInteraction, clearPendingCardInteraction, pendingChatImages, pendingChatImageReadCount, requestChatImageSelection, handleChatImageSelection, removePendingChatImage, modelSearchQuery, activeModelTag, modelTags, characterSearchQuery, filteredModels, filteredCharacters,
-            user, settings, apiProviderOptions, selectedApiProvider, isCustomApiProvider, customApiProviderOptions, showApiProviderSelector, selectApiProvider, characters, currentCharacter, currentCharacterAvatar, currentCharacterIndex, switchingCharacterIndex, chatHistory, displayedChatMessages, handleChatScroll, presets, presetRoleOptions, fontSizeOptions, availableImageStyleOptions, imageModelOptions, imageSizeOptions, imageGenCountOptions, scopeOptions, uiTemplatePlacementOptions, worldInfoPositionOptions, getPresetRoleLabel, getPresetRoleDisplayLabel, getPresetRoleBadgeClass, getSortableItemKey, regexScripts, worldInfo,
+            user, settings, apiProviderOptions, selectedApiProvider, isCustomApiProvider, customApiProviderOptions, showApiProviderSelector, selectApiProvider, characters, currentCharacter, currentCharacterAvatar, currentCharacterIndex, switchingCharacterIndex, chatHistory, displayedChatMessages, handleChatScroll, presets, presetRoleOptions, fontSizeRange, availableImageStyleOptions, imageModelOptions, imageSizeOptions, imageGenCountOptions, scopeOptions, uiTemplatePlacementOptions, worldInfoPositionOptions, getPresetRoleLabel, getPresetRoleDisplayLabel, getPresetRoleBadgeClass, getSortableItemKey, regexScripts, worldInfo,
             activeTools, activeToolAggressivenessOptions: ACTIVE_TOOL_AGGRESSIVENESS_OPTIONS, editingActiveTool, normalizeActiveTools, isWebActiveTool, getActiveToolDisplayDescription, getActiveToolResultCountMin, getActiveToolResultCountMax,
             getToolCallModeText, hasThinkingOrTools, isMessageThinkingOrRunning, isThinkingSummaryOpen, toggleThinkingSummary, markThinkingSummaryDetailOpened, getTimelineSteps,
             isStyleFilterDetailsOpen, toggleStyleFilterDetails, getStyleFilterHitSegments,
@@ -8785,9 +8181,8 @@ const app = createApp({
             currentUiTemplates, activeUiTemplates, uiTemplateUpdateStatus, createUiTemplate, editUiTemplate, saveUiTemplate, deleteUiTemplate, importUiTemplates, updateUiTemplatesFromChat, renderEditingUiTemplatePreview, handleUiTemplateClick,
             isBatchDeleteMode, isNavigationOpen, selectedCharacterIndices, toggleBatchDeleteMode, toggleCharacterSelection, batchDeleteCharacters,
             handleAvatarUpload, importCharacter,
-            importLuzzyRiSnapshot,
             createPreset, editPreset, savePreset, deletePreset,
-            renderMarkdown, messageUsesWideLayout, parseCot, closeCharacterEditor: () => showCharacterEditor.value = false,
+            renderMarkdown, messageUsesWideLayout, parseMessage, lastSelfIndex, offscreenRowHeights, closeCharacterEditor: () => showCharacterEditor.value = false,
             openExportModal: (type) => {
                 exportType.value = type;
                 selectedExportIndices.value.clear();
@@ -9030,6 +8425,8 @@ const app = createApp({
             },
 
             showRegexEditor, showWorldInfoEditor, editingRegex, editingWorldInfo, worldInfoKeysText, updateEditingWorldInfoKeys,
+            saveWorldInfoSettings: () => setStoredValue('worldinfo_settings', worldInfoSettings)
+                .catch(() => showToast('世界书设置保存失败，请重试', 'error')),
             worldInfoSettings, showWorldInfoSettings, showMemorySettings, settingsHelpTopic, showActiveToolSettings, showUiTemplateSettings, estimatedGenerationTime, currentWaitTime,
             globalConfirmModal,
 
